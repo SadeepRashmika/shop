@@ -28,9 +28,10 @@ import BillModal from '../../components/common/BillModal';
 import { generateBillPDF } from '../../services/receiptService';
 import { 
   FiBarChart2, FiDollarSign, FiShoppingBag, FiTrendingUp, 
-  FiActivity, FiArrowUpRight, FiArrowDownRight, FiDownload, FiPrinter, FiCalendar, FiSearch, FiFileText, FiLayers, FiEye
+  FiActivity, FiArrowUpRight, FiArrowDownRight, FiDownload, FiPrinter, FiCalendar, FiSearch, FiFileText, FiLayers, FiEye, FiAlertTriangle, FiPackage, FiZap
 } from 'react-icons/fi';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LineChart, Line } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LineChart, Line, Legend, ReferenceLine } from 'recharts';
+import { computeSalesForecast, computeReorderPredictions } from '../../services/aiForecastService';
 import * as XLSX from 'xlsx';
 import './Reports.css';
 
@@ -74,6 +75,8 @@ export default function Reports() {
 
   // Shared invMap ref so onSnapshot listener can access it
   const [invMap, setInvMap] = useState({});
+  const [itemsList, setItemsList] = useState([]);
+  const [reorderUrgencyFilter, setReorderUrgencyFilter] = useState('all'); // 'all', 'critical', 'warning'
   const [sahalPeriodMode, setSahalPeriodMode] = useState('daily'); // 'daily' or 'monthly'
   const [sahalSelectedDate, setSahalSelectedDate] = useState(getTodayDateString());
   const [sahalSelectedMonth, setSahalSelectedMonth] = useState(getCurrentMonthString());
@@ -377,15 +380,18 @@ export default function Reports() {
         let totalItems = 0;
         let lowStockCount = 0;
         const map = {};
+        const list = [];
         itemSnapshot.forEach(doc => {
           totalItems++;
           const data = doc.data();
           if (data.stock <= 5) lowStockCount++;
           map[doc.id] = data;
           if (data.name) map[data.name] = data;
+          list.push({ id: doc.id, ...data });
         });
         setInventoryItems(map);
         setInvMap(map);
+        setItemsList(list);
         setStats(prev => ({ ...prev, totalItems, lowStock: lowStockCount }));
       } catch (err) {
         console.error('Inventory fetch error:', err);
@@ -393,6 +399,14 @@ export default function Reports() {
     };
     fetchInventory();
   }, []);
+
+  const salesForecast = useMemo(() => {
+    return computeSalesForecast(allTxns, getNow());
+  }, [allTxns]);
+
+  const reorderReport = useMemo(() => {
+    return computeReorderPredictions(itemsList, allTxns, getNow());
+  }, [itemsList, allTxns]);
 
   useEffect(() => {
     if (Object.keys(invMap).length === 0) return; // Wait for inventory
@@ -1186,43 +1200,248 @@ export default function Reports() {
                       )}
                     </div>
 
-                    {/* 14-Day Sales Trend Line Chart */}
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        📈 පසුගිය දිනයන් 14 ක් විකුණුම් (14-Day Sales Trend)
+                    {/* 14-Day Sales Trend + 7-Day AI Sales Forecast */}
+                    <div className="ai-forecast-panel">
+                      <div className="ai-panel-header">
+                        <div>
+                          <div className="ai-panel-title">
+                            <span className="ai-badge"><FiZap /> AI පුරෝකථනය</span>
+                            <span>පසුගිය දින 14 විකුණුම් සහ ඉදිරි දින 7 අපේක්ෂිත ආදායම</span>
+                          </div>
+                          <div className="ai-panel-subtitle">
+                            පසුගිය විකුණුම් රටාව, සති අන්ත වෙනස්කම් සහ උත්සව දින අනුව ගණනය කළ පුරෝකථනය
+                          </div>
+                        </div>
+                        <div className="ai-trend-chip">
+                          {salesForecast.trendDirection === 'up' && <FiArrowUpRight style={{ color: '#10b981' }} />}
+                          {salesForecast.trendDirection === 'down' && <FiArrowDownRight style={{ color: '#ef4444' }} />}
+                          <span>
+                            සතිපතා ප්‍රවණතාව:{' '}
+                            <strong style={{ color: salesForecast.trendDirection === 'up' ? '#10b981' : salesForecast.trendDirection === 'down' ? '#ef4444' : 'var(--text-primary)' }}>
+                              {salesForecast.trendPct > 0 ? `+${salesForecast.trendPct}%` : `${salesForecast.trendPct}%`}
+                            </strong>
+                          </span>
+                        </div>
                       </div>
-                      {dailyChartData.some(d => d.sales > 0) ? (
-                        <ResponsiveContainer width="100%" height={200}>
-                          <LineChart data={dailyChartData}>
-                            <defs>
-                              <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
-                                <stop offset="0%" stopColor="#8b5cf6" />
-                                <stop offset="100%" stopColor="#3b82f6" />
-                              </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                            <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} interval={0} padding={{ left: 10, right: 10 }} />
-                            <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={v => `Rs.${(v/1000).toFixed(0)}k`} />
-                            <Tooltip
-                              contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.15)', padding: '10px 14px' }}
-                              formatter={(value) => [`Rs. ${Number(value).toFixed(2)}`, 'විකුණුම්']}
-                              labelStyle={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: '13px' }}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="sales"
-                              stroke="url(#lineGrad)"
-                              strokeWidth={3}
-                              dot={{ fill: '#8b5cf6', r: 4, strokeWidth: 2, stroke: '#fff' }}
-                              activeDot={{ r: 7, fill: '#3b82f6' }}
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
+
+                      {salesForecast.hasData || dailyChartData.some(d => d.sales > 0) ? (
+                        <>
+                          <ResponsiveContainer width="100%" height={245}>
+                            <LineChart data={salesForecast.combinedChartData}>
+                              <defs>
+                                <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+                                  <stop offset="0%" stopColor="#8b5cf6" />
+                                  <stop offset="100%" stopColor="#3b82f6" />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
+                              <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} interval={1} padding={{ left: 10, right: 10 }} />
+                              <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={v => `Rs.${(v/1000).toFixed(0)}k`} />
+                              <Tooltip
+                                content={({ active, payload, label }) => {
+                                  if (!active || !payload || payload.length === 0) return null;
+                                  const row = payload[0].payload;
+                                  const actual = row.actualSales;
+                                  const forecast = row.forecastSales;
+                                  return (
+                                    <div className="ai-chart-tooltip">
+                                      <div className="ai-tooltip-date">
+                                        {label} ({row.dayNameSinhala})
+                                      </div>
+                                      {row.eventTag && (
+                                        <div className="ai-tooltip-event">{row.eventTag}</div>
+                                      )}
+                                      {actual !== null && actual !== undefined && (
+                                        <div style={{ color: '#6366f1', fontWeight: 800, fontSize: '13px' }}>
+                                          සත්‍ය විකුණුම්: Rs. {Number(actual).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </div>
+                                      )}
+                                      {row.isForecast && forecast !== null && forecast !== undefined && (
+                                        <div style={{ color: '#10b981', fontWeight: 800, fontSize: '13px' }}>
+                                          AI අපේක්ෂිත ආදායම: Rs. {Number(forecast).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                }}
+                              />
+                              <Legend
+                                wrapperStyle={{ fontSize: '12px', fontWeight: 700, paddingTop: '6px' }}
+                                formatter={(value) => value === 'actualSales' ? 'පසුගිය දින 14 සත්‍ය විකුණුම්' : 'ඉදිරි දින 7 AI පුරෝකථනය'}
+                              />
+                              {salesForecast.combinedChartData[13] && (
+                                <ReferenceLine
+                                  x={salesForecast.combinedChartData[13].name}
+                                  stroke="#94a3b8"
+                                  strokeDasharray="4 4"
+                                  label={{ value: 'අද', position: 'top', fill: '#64748b', fontSize: 11, fontWeight: 700 }}
+                                />
+                              )}
+                              <Line
+                                type="monotone"
+                                dataKey="actualSales"
+                                stroke="url(#lineGrad)"
+                                strokeWidth={3}
+                                connectNulls={false}
+                                dot={{ fill: '#8b5cf6', r: 4, strokeWidth: 2, stroke: '#fff' }}
+                                activeDot={{ r: 7, fill: '#3b82f6' }}
+                              />
+                              <Line
+                                type="monotone"
+                                dataKey="forecastSales"
+                                stroke="#10b981"
+                                strokeWidth={3}
+                                strokeDasharray="6 4"
+                                connectNulls={false}
+                                dot={{ fill: '#10b981', r: 4, strokeWidth: 2, stroke: '#fff' }}
+                                activeDot={{ r: 7, fill: '#059669' }}
+                              />
+                            </LineChart>
+                          </ResponsiveContainer>
+
+                          {/* AI Forecast Insight Cards */}
+                          <div className="ai-forecast-cards">
+                            <div className="ai-insight-card revenue">
+                              <div className="ai-insight-label">💰 ඉදිරි දින 7 අපේක්ෂිත ආදායම</div>
+                              <div className="ai-insight-value">
+                                Rs. {Number(salesForecast.next7DaysTotal).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </div>
+                              <div className="ai-insight-sub">
+                                දිනක සාමාන්‍යය: Rs. {Number(salesForecast.avgDailyForecast).toLocaleString('en-LK', { maximumFractionDigits: 0 })}
+                              </div>
+                            </div>
+
+                            <div className="ai-insight-card weekend">
+                              <div className="ai-insight-label">🛒 සති අන්ත විකුණුම් රටාව</div>
+                              <div className="ai-insight-value">
+                                {salesForecast.weekendDiffPct > 0
+                                  ? `+${salesForecast.weekendDiffPct}% වැඩිය`
+                                  : salesForecast.weekendDiffPct < 0
+                                    ? `${Math.abs(salesForecast.weekendDiffPct)}% අඩුය`
+                                    : 'සමාන මට්ටමක'}
+                              </div>
+                              <div className="ai-insight-sub">
+                                සෙනසුරාදා / ඉරිදා දිනවල සාමාන්‍ය දිනවලට සාපේක්ෂව
+                              </div>
+                            </div>
+
+                            <div className="ai-insight-card events">
+                              <div className="ai-insight-label">🎉 ඉදිරි උත්සව / විශේෂ දින</div>
+                              {salesForecast.upcomingEvents.length > 0 ? (
+                                <div className="ai-events-list">
+                                  {salesForecast.upcomingEvents.slice(0, 3).map((ev, idx) => (
+                                    <div key={idx} className="ai-event-pill">
+                                      <span>{ev.eventTag}</span>
+                                      <strong>{ev.label} ({ev.dayNameSinhala})</strong>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="ai-insight-sub" style={{ marginTop: '6px' }}>
+                                  ඉදිරි දින 7 තුළ සාමාන්‍ය දෛනික රටාව පවතී
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </>
                       ) : (
                         <div className="empty-chart" style={{ padding: '30px', fontSize: '13px' }}>
                           පසුගිය දිනයන් 14 ක් ගනුදෙනු නොමැත
                         </div>
                       )}
+                    </div>
+
+                    {/* AI Reorder Prediction Section */}
+                    <div className="ai-reorder-panel">
+                      <div className="ai-panel-header">
+                        <div>
+                          <div className="ai-panel-title">
+                            <span className="ai-badge warn"><FiAlertTriangle /> AI තොග පුරෝකථනය</span>
+                            <span>තොග අවසන් වීමට පෙර ඇණවුම් අනතුරු ඇඟවීම් (AI Reorder Prediction)</span>
+                          </div>
+                          <div className="ai-panel-subtitle">
+                            පසුගිය දින 30 විකුණුම් වේගය අනුව ඉදිරි දින 14 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ සහ ඇණවුම් ප්‍රමාණ
+                          </div>
+                        </div>
+
+                        <div className="ai-reorder-filters">
+                          <button
+                            type="button"
+                            className={`ai-filter-btn ${reorderUrgencyFilter === 'all' ? 'active' : ''}`}
+                            onClick={() => setReorderUrgencyFilter('all')}
+                          >
+                            සියල්ල ({reorderReport.predictions.length})
+                          </button>
+                          <button
+                            type="button"
+                            className={`ai-filter-btn critical ${reorderUrgencyFilter === 'critical' ? 'active' : ''}`}
+                            onClick={() => setReorderUrgencyFilter('critical')}
+                          >
+                            🔴 හදිසි ≤ දින 3 ({reorderReport.criticalCount})
+                          </button>
+                          <button
+                            type="button"
+                            className={`ai-filter-btn warning ${reorderUrgencyFilter === 'warning' ? 'active' : ''}`}
+                            onClick={() => setReorderUrgencyFilter('warning')}
+                          >
+                            🟠 අවදානම් ≤ දින 7 ({reorderReport.warningCount})
+                          </button>
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const visiblePredictions = reorderReport.predictions.filter(p => {
+                          if (reorderUrgencyFilter === 'critical') return p.urgency === 'critical';
+                          if (reorderUrgencyFilter === 'warning') return p.urgency === 'critical' || p.urgency === 'warning';
+                          return true;
+                        });
+
+                        if (visiblePredictions.length === 0) {
+                          return (
+                            <div className="ai-reorder-empty">
+                              ✅ තෝරාගත් කාණ්ඩය යටතේ හදිසි තොග හිඟයක් පුරෝකථනය වී නොමැත.
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="ai-reorder-list">
+                            {visiblePredictions.slice(0, 15).map(pred => (
+                              <div key={pred.id} className={`ai-reorder-item ${pred.urgency}`}>
+                                <div className="ai-reorder-main">
+                                  <div className="ai-reorder-headline">
+                                    <span className={`ai-urgency-pill ${pred.urgency}`}>
+                                      {pred.daysRemaining === 0
+                                        ? '🚫 තොග අවසන්'
+                                        : `⏳ තව දින ${pred.daysRemaining}කින් අවසන්`}
+                                    </span>
+                                    <span className="ai-reorder-msg">{pred.message}</span>
+                                  </div>
+                                  <div className="ai-reorder-meta">
+                                    <span>📦 දැනට තොගය: <strong>{pred.stock % 1 === 0 ? pred.stock : pred.stock.toFixed(2)} {pred.unitShort}</strong></span>
+                                    <span>•</span>
+                                    <span>⚡ දෛනික විකුණුම් වේගය: <strong>{pred.dailyVelocity.toFixed(1)} {pred.unitShort}/දිනකට</strong></span>
+                                    <span>•</span>
+                                    <span>📊 දින 14 විකුණුම්: <strong>{pred.sold14 % 1 === 0 ? pred.sold14 : pred.sold14.toFixed(2)} {pred.unitShort}</strong></span>
+                                  </div>
+                                </div>
+
+                                <div className="ai-reorder-action-box">
+                                  <div className="ai-order-qty-label">යෝජිත ඇණවුම</div>
+                                  <div className="ai-order-qty-value">
+                                    {pred.unitLabel} {pred.suggestedOrderQty}
+                                  </div>
+                                  {pred.estimatedOrderCost > 0 && (
+                                    <div className="ai-order-cost">
+                                      ~Rs. {Math.round(pred.estimatedOrderCost).toLocaleString('en-LK')}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Dedicated Rice (සහල්) Sales Section: Daily or Monthly View */}

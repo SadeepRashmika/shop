@@ -593,19 +593,25 @@ export default function Reload() {
                   style={{ padding: '0.5rem', width: '100%', borderRadius: 'var(--radius-md)' }}
                 />
                 <div className="debtor-list-mini" style={{ maxHeight: '140px', overflowY: 'auto' }}>
-                  {debtors.filter(d => d.name.toLowerCase().includes(debtorSearch.toLowerCase())).map(d => (
-                    <div
-                      key={d.id}
-                      className={`debtor-mini-item ${selectedDebtor?.id === d.id ? 'selected' : ''}`}
-                      onClick={() => setSelectedDebtor(d)}
-                    >
-                      <FiUser />
-                      <div className="min-info">
-                        <span>#{d.debtorNo || '-'} {d.name}</span>
-                        <small>{d.phone}</small>
+                  {debtors.filter(d => d.name.toLowerCase().includes(debtorSearch.toLowerCase())).map(d => {
+                    const owed = Number(d.totalOwed || 0);
+                    return (
+                      <div
+                        key={d.id}
+                        className={`debtor-mini-item ${selectedDebtor?.id === d.id ? 'selected' : ''}`}
+                        onClick={() => setSelectedDebtor(d)}
+                      >
+                        <FiUser style={{ flexShrink: 0, fontSize: '1.15rem' }} />
+                        <div className="min-info">
+                          <span>#{d.debtorNo || '-'} {d.name}</span>
+                          {d.phone && <small>{d.phone}</small>}
+                        </div>
+                        <span className={`debtor-mini-owed ${owed > 0 ? 'has-debt' : 'no-debt'}`}>
+                          Rs. {owed.toFixed(2)}
+                        </span>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

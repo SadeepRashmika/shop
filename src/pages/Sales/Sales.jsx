@@ -13,7 +13,7 @@ import Modal from '../../components/ui/Modal';
 import {
   FiSearch, FiShoppingCart, FiPlus, FiMinus, FiTrash2,
   FiCreditCard, FiDollarSign, FiUser, FiMaximize, FiPrinter, FiCheckCircle,
-  FiFileText, FiHash, FiHome, FiStar, FiEye, FiZap, FiPhoneCall, FiCopy, FiCheck, FiEdit3, FiSettings, FiX
+  FiFileText, FiHash, FiHome, FiStar, FiEye, FiZap, FiPhoneCall, FiCopy, FiCheck, FiEdit3, FiSettings, FiX, FiPackage
 } from 'react-icons/fi';
 
 import './Sales.css';
@@ -1186,7 +1186,7 @@ export default function Sales() {
       return items.filter(item => favoriteItemIds.includes(item.id) || item.isFavorite);
     }
     if (selectedCategory) {
-      return items.filter(item => item.category === selectedCategory);
+      return items.filter(item => (item.category || '').trim() === selectedCategory);
     }
     if (search) {
       const s = search.toLowerCase().trim();
@@ -1942,19 +1942,9 @@ export default function Sales() {
       <div className="sales-container">
         {/* Left Side: Items Selection */}
         <div className="sales-left">
-          <div className="page-header sales-page-header mb-4">
+          <div className="page-header sales-page-header mb-2">
             <h1 className="page-title gradient-text">{t('sales.title')}</h1>
             <div className="sales-quick-actions">
-              <button
-                type="button"
-                className="sales-action-pill milling"
-                onClick={() => handleOpenMillingModal('wee')}
-                title="කෙටීමේ ගාස්තු (වී [*] / පොල් [/])"
-              >
-                <FiSettings className="pill-icon" />
-                <span>කෙටීමේ ගාස්තු</span>
-                <kbd className="pill-kbd">* / /</kbd>
-              </button>
               <button
                 type="button"
                 className="sales-action-pill custom-item"
@@ -2005,13 +1995,35 @@ export default function Sales() {
               <input
                 ref={barcodeInputRef}
                 type="text"
-                placeholder="Search name, barcode or Item No..."
+                placeholder="නම, බාර්කෝඩ් හෝ අංකය (#) සොයන්න..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
                 className="search-input"
                 autoFocus
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  title="සෙවුම හිස් කරන්න"
+                  style={{
+                    background: 'rgba(148, 163, 184, 0.2)',
+                    border: 'none',
+                    borderRadius: '50%',
+                    width: '28px',
+                    height: '28px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    color: 'var(--text-primary)',
+                    flexShrink: 0
+                  }}
+                >
+                  <FiX size={15} />
+                </button>
+              )}
               <button className="scan-btn" title="Scan Barcode"><FiMaximize /></button>
             </div>
 
@@ -2039,8 +2051,7 @@ export default function Sales() {
             )}
           </div>
 
-          <div className="quick-categories mt-4">
-            <h3 className="section-title text-sm mb-2">Popular Categories</h3>
+          <div className="quick-categories mt-2">
             <div className="category-chips">
               <button
                 className={`cat-chip fav-chip ${selectedCategory === 'favorites' ? 'active' : ''}`}
@@ -2076,12 +2087,21 @@ export default function Sales() {
             </div>
           </div>
 
-          <div className="items-grid mt-4">
+          <div className="items-grid mt-3">
             {gridDisplayItems.length > 0 ? (
               (selectedCategory === 'favorites' ? gridDisplayItems : gridDisplayItems.slice(0, 36)).map(item => {
                 const isFav = favoriteItemIds.includes(item.id) || item.isFavorite;
+                const stockNum = Number(item.stock ?? 0);
+                const isOutOfStock = !item.isCustom && !item.isReload && !item.isMilling && stockNum <= 0;
                 return (
-                  <div key={item.id} className={`pos-item-card glass-card ${isFav ? 'favorite-active' : ''}`} onClick={() => addToCart(item)}>
+                  <div
+                    key={item.id}
+                    className={`pos-item-card glass-card ${isFav ? 'favorite-active' : ''} ${isOutOfStock ? 'out-of-stock' : ''}`}
+                    onClick={() => addToCart(item)}
+                  >
+                    {item.itemNo && (
+                      <span className="pos-item-no-badge">#{item.itemNo}</span>
+                    )}
                     <button
                       type="button"
                       className={`favorite-star-btn ${isFav ? 'active' : ''}`}
@@ -2094,11 +2114,14 @@ export default function Sales() {
                       <FiStar />
                     </button>
                     <div className="pos-item-img">
-                      {item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <FiSearch />}
+                      {item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <FiPackage className="pos-item-placeholder-icon" />}
+                      {isOutOfStock && <span className="pos-out-badge">ඉවරයි</span>}
                     </div>
                     <div className="pos-item-info">
-                      <span className="pos-item-name">{item.name}</span>
-                      <span className="pos-item-price">Rs. {item.sellPrice.toFixed(2)}</span>
+                      <span className="pos-item-name" title={item.name}>{item.name}</span>
+                      <div className="pos-item-bottom">
+                        <span className="pos-item-price">Rs. {Number(item.sellPrice || 0).toFixed(2)}</span>
+                      </div>
                     </div>
                   </div>
                 );
@@ -2112,7 +2135,12 @@ export default function Sales() {
                     <small style={{ opacity: 0.8 }}>ඕනෑම භාණ්ඩයක ⭐ තරුව ක්ලික් කර එය ප්‍රියතම ලැයිස්තුවට එක් කරගන්න!</small>
                   </div>
                 ) : (
-                  <p>No items found.</p>
+                  <div>
+                    <p style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                      {selectedCategory ? `"${selectedCategory}" කාණ්ඩයේ භාණ්ඩ නොමැත` : 'No items found.'}
+                    </p>
+                    <small style={{ opacity: 0.8 }}>වෙනත් කාණ්ඩයක් තෝරන්න හෝ සියලුම භාණ්ඩ බලන්න</small>
+                  </div>
                 )}
               </div>
             )}
@@ -2249,33 +2277,29 @@ export default function Sales() {
             </div>
           )}
 
-          <div className="cart-header">
-            <h2 className="cart-title"><FiShoppingCart /> {t('sales.cart')}</h2>
-            <div className="cart-header-right" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div className="cart-header-wrap">
+            <div className="cart-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2 className="cart-title"><FiShoppingCart /> {t('sales.cart')}</h2>
+                <span className="cart-count">{cart.length} {cart.length === 1 ? 'item' : 'items'}</span>
+              </div>
+              {cart.length > 0 && (
+                <button className="clear-cart-btn" onClick={() => { if (window.confirm('Clear entire cart?')) { setCart([]); setActiveCartId(null); setCustomerName(''); } }} title="Clear Cart">
+                  <FiTrash2 /> Clear
+                </button>
+              )}
+            </div>
+
+            <div className="cart-quick-tools">
               <button
                 type="button"
-                className="cart-customer-quick-btn"
+                className={`cart-tool-pill customer ${customerName ? 'has-name' : ''}`}
                 onClick={() => setCustomerModal(true)}
                 title={customerName ? `පාරිභෝගිකයා: ${customerName} (වෙනස් කිරීමට ක්ලික් කරන්න)` : 'පාරිභෝගිකයාගේ නම ඇතුලත් කරන්න (අවශ්‍ය නම් පමණක්)'}
-                style={{
-                  background: customerName ? 'rgba(59, 130, 246, 0.2)' : 'rgba(59, 130, 246, 0.1)',
-                  border: customerName ? '1.5px solid #3b82f6' : '1px solid rgba(59, 130, 246, 0.35)',
-                  color: customerName ? '#1d4ed8' : '#2563eb',
-                  borderRadius: '8px',
-                  padding: '4px 9px',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  transition: 'all 0.2s ease',
-                  maxWidth: '150px'
-                }}
               >
-                <FiUser style={{ fontSize: '0.9rem', flexShrink: 0 }} />
+                <FiUser style={{ fontSize: '0.95rem', flexShrink: 0 }} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {customerName ? customerName : 'නම'}
+                  {customerName ? customerName : 'පාරිභෝගික නම'}
                 </span>
                 {customerName && (
                   <span
@@ -2284,18 +2308,7 @@ export default function Sales() {
                       setCustomerName('');
                     }}
                     title="නම ඉවත් කරන්න"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginLeft: '2px',
-                      padding: '1px 3px',
-                      borderRadius: '50%',
-                      background: 'rgba(239, 68, 68, 0.15)',
-                      color: '#ef4444',
-                      fontSize: '0.75rem',
-                      lineHeight: 1
-                    }}
+                    className="cart-tool-clear-x"
                   >
                     ✕
                   </span>
@@ -2303,33 +2316,14 @@ export default function Sales() {
               </button>
               <button
                 type="button"
-                className="add-custom-quick-btn"
+                className="cart-tool-pill custom"
                 onClick={handleOpenQuickCustomItem}
                 title="නොමැති භාණ්ඩයක් එකතු කරන්න (.)"
-                style={{
-                  background: 'rgba(34, 197, 94, 0.15)',
-                  border: '1px solid rgba(34, 197, 94, 0.4)',
-                  color: '#22c55e',
-                  borderRadius: '8px',
-                  padding: '4px 10px',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  transition: 'all 0.2s ease'
-                }}
               >
-                <FiPlus style={{ fontSize: '1rem', fontWeight: 'bold' }} />
-                <span>වෙනත් [.]</span>
+                <FiPlus style={{ fontSize: '0.95rem', flexShrink: 0 }} />
+                <span>වෙනත්</span>
+                <kbd className="pill-kbd">.</kbd>
               </button>
-              {cart.length > 0 && (
-                <button className="clear-cart-btn" onClick={() => { if (window.confirm('Clear entire cart?')) { setCart([]); setActiveCartId(null); setCustomerName(''); } }} title="Clear Cart">
-                  <FiTrash2 /> Clear
-                </button>
-              )}
-              <span className="cart-count">{cart.length} items</span>
             </div>
           </div>
 
@@ -2390,10 +2384,9 @@ export default function Sales() {
                           handleOpenEditCartItem(item);
                         }}
                         title="🏷️ මිල / Discount වෙනස් කරන්න"
-                        style={{ background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.3)', color: '#38bdf8', cursor: 'pointer', padding: '4px 8px', borderRadius: '6px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', marginRight: '4px' }}
                       >
                         <FiEdit3 style={{ fontSize: '13px' }} />
-                        <span style={{ fontSize: '11px', fontWeight: 600 }}>මිල</span>
+                        <span>මිල</span>
                       </button>
                     )}
                     {item.itemType === 'weighed' ? (
@@ -2459,8 +2452,11 @@ export default function Sales() {
               ))
             ) : (
               <div className="empty-cart">
-                <FiShoppingCart className="empty-icon" />
-                <p>{t('sales.emptyCart')}</p>
+                <div className="empty-cart-circle">
+                  <FiShoppingCart className="empty-icon" />
+                </div>
+                <p className="empty-cart-title">{t('sales.emptyCart')}</p>
+                <span className="empty-cart-hint">වම්පස ඇති භාණ්ඩයක් මත ක්ලික් කර හෝ බාර්කෝඩ් ස්කෑන් කර එක් කරන්න</span>
               </div>
             )}
           </div>
@@ -2502,13 +2498,11 @@ export default function Sales() {
               </div>
             )}
 
-            <div className="cart-total-row">
-              <span>{t('sales.subtotal')}</span>
-              <span>Rs. {subtotal.toFixed(2)}</span>
-            </div>
-            <div className="cart-total-row main">
-              <span>{t('sales.total')}</span>
-              <span className="total-amount" style={{ color: '#ef4444', fontWeight: 800 }}>Rs. {subtotal.toFixed(2)}</span>
+            <div className="cart-summary-box">
+              <div className="cart-total-row main">
+                <span>{t('sales.total')}</span>
+                <span className="total-amount">Rs. {subtotal.toFixed(2)}</span>
+              </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: editingBill ? '1fr 1.5fr' : '1fr 1fr', gap: '0.5rem', marginTop: '0.75rem' }}>
               <Button
@@ -2570,41 +2564,44 @@ export default function Sales() {
           {/* Thermal Receipt Mockup */}
           <div className="receipt-mockup" style={{
             background: '#ffffff',
-            color: '#1e293b',
-            borderRadius: '12px',
-            padding: '1.25rem',
-            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
-            border: '1px solid #cbd5e1',
-            fontFamily: "'Inter', sans-serif"
+            color: '#090d16',
+            borderRadius: '14px',
+            padding: '1.5rem',
+            boxShadow: '0 10px 28px rgba(0,0,0,0.14)',
+            border: '1.5px solid #cbd5e1',
+            fontFamily: 'var(--font-body)'
           }}>
-            <div style={{ textAlign: 'center', borderBottom: '1px dashed #cbd5e1', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>{getShopInfo().name}</h2>
-              <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '2px 0 0 0' }}>{getShopInfo().address}</p>
-              <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '2px 0 0 0' }}>Tel: {getShopInfo().phone}</p>
-              <div style={{ marginTop: '0.5rem', display: 'inline-block', background: '#e0e7ff', color: '#3730a3', fontSize: '0.75rem', fontWeight: '700', padding: '2px 8px', borderRadius: '4px' }}>
+            <div style={{ textAlign: 'center', borderBottom: '2px dashed #94a3b8', paddingBottom: '0.85rem', marginBottom: '0.85rem' }}>
+              <h2 style={{ fontSize: '1.45rem', fontWeight: '900', color: '#090d16', margin: 0 }}>{getShopInfo().name}</h2>
+              <p style={{ fontSize: '0.92rem', fontWeight: '600', color: '#1e293b', margin: '4px 0 0 0' }}>{getShopInfo().address}</p>
+              <p style={{ fontSize: '0.92rem', fontWeight: '600', color: '#1e293b', margin: '2px 0 0 0' }}>Tel: {getShopInfo().phone}</p>
+              <div style={{ marginTop: '0.6rem', display: 'inline-block', background: '#e0e7ff', color: '#312e81', border: '1px solid #a5b4fc', fontSize: '0.85rem', fontWeight: '800', padding: '3px 12px', borderRadius: '6px' }}>
                 BILL PREVIEW (DRAFT)
               </div>
             </div>
 
-            <div style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: '0.92rem', fontWeight: '700', color: '#0f172a', marginBottom: '0.85rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
               <span>Date: {formatSriLankaDate(getNow())}</span>
               <span>Time: {formatSriLankaTime(getNow())}</span>
             </div>
 
             {(customerName.trim() || (paymentMethod === 'credit' && selectedDebtor)) && (
-              <div style={{ fontSize: '0.8rem', color: '#1e293b', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #cbd5e1', paddingBottom: '0.4rem' }}>
-                <span style={{ color: '#64748b' }}>Customer:</span>
-                <span style={{ fontWeight: '700' }}>{customerName.trim() || selectedDebtor?.name}</span>
+              <div style={{ fontSize: '0.94rem', color: '#090d16', marginBottom: '0.85rem', display: 'flex', justifyContent: 'space-between', borderBottom: '1.5px dashed #cbd5e1', paddingBottom: '0.5rem' }}>
+                <span style={{ color: '#334155', fontWeight: '700' }}>Customer:</span>
+                <span style={{ fontWeight: '800' }}>
+                  {paymentMethod === 'credit' && selectedDebtor?.debtorNo ? `No. ${selectedDebtor.debtorNo} - ` : ''}
+                  {customerName.trim() || selectedDebtor?.name}
+                </span>
               </div>
             )}
 
-            <table style={{ width: '100%', fontSize: '0.825rem', borderCollapse: 'collapse', marginBottom: '0.75rem' }}>
+            <table style={{ width: '100%', fontSize: '0.96rem', borderCollapse: 'collapse', marginBottom: '0.85rem' }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '4px 0' }}>ITEM</th>
-                  <th style={{ padding: '4px 0', textAlign: 'center' }}>QTY</th>
-                  <th style={{ padding: '4px 0', textAlign: 'right' }}>PRICE</th>
-                  <th style={{ padding: '4px 0', textAlign: 'right' }}>TOTAL</th>
+                <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left', color: '#0f172a', fontSize: '0.85rem', fontWeight: '800' }}>
+                  <th style={{ padding: '6px 0' }}>ITEM</th>
+                  <th style={{ padding: '6px 0', textAlign: 'center' }}>QTY</th>
+                  <th style={{ padding: '6px 0', textAlign: 'right' }}>PRICE</th>
+                  <th style={{ padding: '6px 0', textAlign: 'right' }}>TOTAL</th>
                 </tr>
               </thead>
               <tbody>
@@ -2613,13 +2610,13 @@ export default function Sales() {
                   const cPrice = item.cashPrice !== undefined ? Number(item.cashPrice) : Number(item.sellPrice);
                   const itemEffPrice = (isCreditMode && mPrice > cPrice) ? mPrice : cPrice;
                   return (
-                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '6px 0', fontWeight: '600', color: '#0f172a' }}>{item.name}</td>
-                      <td style={{ padding: '6px 0', textAlign: 'center', color: '#475569', fontWeight: '600' }}>
+                    <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '8px 0', fontWeight: '700', color: '#090d16' }}>{item.name}</td>
+                      <td style={{ padding: '8px 0', textAlign: 'center', color: '#1e293b', fontWeight: '700' }}>
                         {formatBillQty(item)}
                       </td>
-                      <td style={{ padding: '6px 0', textAlign: 'right', color: '#475569' }}>Rs. {itemEffPrice.toFixed(2)}</td>
-                      <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                      <td style={{ padding: '8px 0', textAlign: 'right', color: '#1e293b', fontWeight: '600' }}>Rs. {itemEffPrice.toFixed(2)}</td>
+                      <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: '800', color: '#090d16' }}>
                         Rs. {(itemEffPrice * item.quantity).toFixed(2)}
                       </td>
                     </tr>
@@ -2628,80 +2625,80 @@ export default function Sales() {
               </tbody>
             </table>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', fontSize: '0.8rem', color: '#64748b', fontWeight: '600' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', fontSize: '0.94rem', color: '#1e293b', fontWeight: '700' }}>
               <span>වර්ග ගණන / Item Types</span>
-              <span style={{ fontWeight: '700', color: '#334155' }}>{cart.length}</span>
+              <span style={{ fontWeight: '800', color: '#090d16', fontSize: '1rem' }}>{cart.length}</span>
             </div>
 
-            <div style={{ borderTop: '2px dashed #94a3b8', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.9rem', fontWeight: '700', color: '#475569' }}>TOTAL AMOUNT</span>
-              <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#16a34a' }}>
+            <div style={{ borderTop: '2px dashed #64748b', paddingTop: '0.85rem', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '1.05rem', fontWeight: '800', color: '#0f172a' }}>TOTAL AMOUNT</span>
+              <span style={{ fontSize: '1.45rem', fontWeight: '900', color: '#15803d' }}>
                 Rs. {subtotal.toFixed(2)}
               </span>
             </div>
           </div>
 
           {/* Bill Type Selector */}
-          <div style={{ marginTop: '1rem', marginBottom: '0.5rem' }}>
-            <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '0.5rem', display: 'block' }}>
+          <div style={{ marginTop: '1.1rem', marginBottom: '0.5rem' }}>
+            <label style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.6rem', display: 'block' }}>
               බිල්පත වර්ගය තෝරන්න / Select Bill Type:
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.6rem' }}>
               <button
                 onClick={() => setPaymentMethod('cash')}
                 style={{
-                  padding: '0.6rem 0.5rem',
+                  padding: '0.7rem 0.5rem',
                   borderRadius: '10px',
-                  border: paymentMethod === 'cash' ? '2px solid #16a34a' : '1px solid var(--border-color)',
-                  background: paymentMethod === 'cash' ? 'linear-gradient(135deg, rgba(22,163,74,0.15), rgba(74,222,128,0.1))' : 'var(--bg-glass)',
-                  color: paymentMethod === 'cash' ? '#16a34a' : 'var(--text-secondary)',
+                  border: paymentMethod === 'cash' ? '2px solid #15803d' : '1.5px solid var(--border-color)',
+                  background: paymentMethod === 'cash' ? 'linear-gradient(135deg, rgba(22,163,74,0.18), rgba(74,222,128,0.12))' : 'var(--bg-glass)',
+                  color: paymentMethod === 'cash' ? '#15803d' : 'var(--text-primary)',
                   cursor: 'pointer',
-                  fontWeight: paymentMethod === 'cash' ? '700' : '500',
-                  fontSize: '0.8rem',
+                  fontWeight: paymentMethod === 'cash' ? '800' : '700',
+                  fontSize: '0.94rem',
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px',
                   transition: 'all 0.2s',
                   boxShadow: paymentMethod === 'cash' ? '0 4px 12px rgba(22,163,74,0.2)' : 'none'
                 }}
               >
-                <FiDollarSign style={{ fontSize: '1.1rem' }} />
+                <FiDollarSign style={{ fontSize: '1.25rem' }} />
                 <span>{t('sales.cash')}</span>
               </button>
               <button
                 onClick={() => setPaymentMethod('credit')}
                 style={{
-                  padding: '0.6rem 0.5rem',
+                  padding: '0.7rem 0.5rem',
                   borderRadius: '10px',
-                  border: paymentMethod === 'credit' ? '2px solid #f59e0b' : '1px solid var(--border-color)',
-                  background: paymentMethod === 'credit' ? 'linear-gradient(135deg, rgba(245,158,11,0.15), rgba(251,191,36,0.1))' : 'var(--bg-glass)',
-                  color: paymentMethod === 'credit' ? '#f59e0b' : 'var(--text-secondary)',
+                  border: paymentMethod === 'credit' ? '2px solid #b45309' : '1.5px solid var(--border-color)',
+                  background: paymentMethod === 'credit' ? 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(251,191,36,0.12))' : 'var(--bg-glass)',
+                  color: paymentMethod === 'credit' ? '#b45309' : 'var(--text-primary)',
                   cursor: 'pointer',
-                  fontWeight: paymentMethod === 'credit' ? '700' : '500',
-                  fontSize: '0.8rem',
+                  fontWeight: paymentMethod === 'credit' ? '800' : '700',
+                  fontSize: '0.94rem',
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px',
                   transition: 'all 0.2s',
                   boxShadow: paymentMethod === 'credit' ? '0 4px 12px rgba(245,158,11,0.2)' : 'none'
                 }}
               >
-                <FiCreditCard style={{ fontSize: '1.1rem' }} />
+                <FiCreditCard style={{ fontSize: '1.25rem' }} />
                 <span>{t('sales.credit')}</span>
               </button>
               <button
                 onClick={() => setPaymentMethod('home_use')}
                 style={{
-                  padding: '0.6rem 0.5rem',
+                  padding: '0.7rem 0.5rem',
                   borderRadius: '10px',
-                  border: paymentMethod === 'home_use' ? '2px solid #06b6d4' : '1px solid var(--border-color)',
-                  background: paymentMethod === 'home_use' ? 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(34,211,238,0.1))' : 'var(--bg-glass)',
-                  color: paymentMethod === 'home_use' ? '#06b6d4' : 'var(--text-secondary)',
+                  border: paymentMethod === 'home_use' ? '2px solid #0e7490' : '1.5px solid var(--border-color)',
+                  background: paymentMethod === 'home_use' ? 'linear-gradient(135deg, rgba(6,182,212,0.18), rgba(34,211,238,0.12))' : 'var(--bg-glass)',
+                  color: paymentMethod === 'home_use' ? '#0e7490' : 'var(--text-primary)',
                   cursor: 'pointer',
-                  fontWeight: paymentMethod === 'home_use' ? '700' : '500',
-                  fontSize: '0.8rem',
+                  fontWeight: paymentMethod === 'home_use' ? '800' : '700',
+                  fontSize: '0.94rem',
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px',
                   transition: 'all 0.2s',
                   boxShadow: paymentMethod === 'home_use' ? '0 4px 12px rgba(6,182,212,0.2)' : 'none'
                 }}
               >
-                <FiHome style={{ fontSize: '1.1rem' }} />
+                <FiHome style={{ fontSize: '1.25rem' }} />
                 <span>{t('sales.homeUse')}</span>
               </button>
             </div>
@@ -2930,19 +2927,25 @@ export default function Sales() {
                     d.phone.includes(s) ||
                     d.debtorNo?.toString() === cleanS ||
                     d.debtorNo?.toString().includes(cleanS);
-                }).map(d => (
-                  <div
-                    key={d.id}
-                    className={`debtor-mini-item ${selectedDebtor?.id === d.id ? 'selected' : ''}`}
-                    onClick={() => setSelectedDebtor(d)}
-                  >
-                    <FiUser />
-                    <div className="min-info">
-                      <span>#{d.debtorNo || '-'} {d.name}</span>
-                      <small>{d.phone}</small>
+                }).map(d => {
+                  const owed = Number(d.totalOwed || 0);
+                  return (
+                    <div
+                      key={d.id}
+                      className={`debtor-mini-item ${selectedDebtor?.id === d.id ? 'selected' : ''}`}
+                      onClick={() => setSelectedDebtor(d)}
+                    >
+                      <FiUser style={{ flexShrink: 0, fontSize: '1.15rem' }} />
+                      <div className="min-info">
+                        <span>#{d.debtorNo || '-'} {d.name}</span>
+                        {d.phone && <small>{d.phone}</small>}
+                      </div>
+                      <span className={`debtor-mini-owed ${owed > 0 ? 'has-debt' : 'no-debt'}`}>
+                        Rs. {owed.toFixed(2)}
+                      </span>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

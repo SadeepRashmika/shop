@@ -1,12 +1,14 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, Timestamp } from 'firebase/firestore';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { getNow } from '../../services/timeService';
+import { computeReorderPredictions } from '../../services/aiForecastService';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
-import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiImage, FiPackage, FiDollarSign, FiTag, FiMaximize, FiDownload, FiZap, FiRefreshCw, FiPrinter, FiCamera } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiEdit2, FiTrash2, FiImage, FiPackage, FiDollarSign, FiTag, FiMaximize, FiDownload, FiZap, FiRefreshCw, FiPrinter, FiCamera, FiStar, FiAlertTriangle, FiX } from 'react-icons/fi';
 import JsBarcode from 'jsbarcode';
 import './Inventory.css';
 
@@ -85,8 +87,18 @@ export default function Inventory() {
   const { t } = useTranslation();
   const { isOwner } = useAuth();
   const [items, setItems] = useState([]);
+  const [recentTxns, setRecentTxns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [showReorderOnly, setShowReorderOnly] = useState(false);
+  const [aiBannerDismissed, setAiBannerDismissed] = useState(false);
+  const [favoriteItemIds, setFavoriteItemIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smartpos_favorites');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
   
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -139,10 +151,32 @@ export default function Inventory() {
     }
   };
 
+  const fetchRecentTransactions = async () => {
+    try {
+      const thirtyDaysAgoMs = getNow().getTime() - 32 * 24 * 60 * 60 * 1000;
+      let txnList = [];
+      try {
+        const qRecent = query(
+          collection(db, 'transactions'),
+          where('timestamp', '>=', Timestamp.fromMillis(thirtyDaysAgoMs))
+        );
+        const snap = await getDocs(qRecent);
+        txnList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch {
+        const snap = await getDocs(collection(db, 'transactions'));
+        txnList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      }
+      setRecentTxns(txnList);
+    } catch (err) {
+      console.warn("Could not fetch transactions for AI reorder predictions:", err);
+    }
+  };
+
   const searchInputRef = useRef(null);
 
   useEffect(() => {
     fetchItems();
+    fetchRecentTransactions();
   }, []);
 
   // Keyboard shortcuts for Inventory page
@@ -495,7 +529,49 @@ export default function Inventory() {
     }
   };
 
+  const toggleFavorite = async (item) => {
+    const itemId = item.id;
+    const isFav = favoriteItemIds.includes(itemId) || Boolean(item.isFavorite);
+    const nextFav = !isFav;
+
+    const updatedFavs = nextFav
+      ? Array.from(new Set([...favoriteItemIds, itemId]))
+      : favoriteItemIds.filter(id => id !== itemId);
+
+    setFavoriteItemIds(updatedFavs);
+    try {
+      localStorage.setItem('smartpos_favorites', JSON.stringify(updatedFavs));
+    } catch (e) {}
+
+    setItems(prevItems =>
+      prevItems.map(i => (i.id === itemId ? { ...i, isFavorite: nextFav } : i))
+    );
+
+    try {
+      await updateDoc(doc(db, 'items', itemId), {
+        isFavorite: nextFav,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn("Could not sync favorite to Firestore:", err);
+    }
+  };
+
+  const reorderReport = useMemo(() => {
+    return computeReorderPredictions(items, recentTxns, getNow());
+  }, [items, recentTxns]);
+
+  const urgentReorderList = useMemo(() => {
+    return reorderReport.predictions.filter(p => p.urgency === 'critical' || p.urgency === 'warning');
+  }, [reorderReport]);
+
   const filteredItems = items.filter(item => {
+    const isFav = favoriteItemIds.includes(item.id) || Boolean(item.isFavorite);
+    if (showFavoritesOnly && !isFav) return false;
+    if (showReorderOnly) {
+      const pred = reorderReport.byItemId[item.id];
+      if (!pred || pred.urgency === 'healthy') return false;
+    }
     if (!search.trim()) return true;
     const s = search.toLowerCase().trim();
     const cleanS = s.replace('#', '').replace('itm', '').replace('item', '').replace('no', '').trim();
@@ -512,6 +588,8 @@ export default function Inventory() {
       ))
     );
   });
+
+  const favoriteCount = items.filter(item => favoriteItemIds.includes(item.id) || Boolean(item.isFavorite)).length;
 
   return (
     <div className="inventory-page fade-in">
@@ -542,6 +620,30 @@ export default function Inventory() {
               )}
             </div>
 
+            {/* Favorites Filter Toggle Badge */}
+            <button
+              type="button"
+              className={`inv-fav-filter-btn ${showFavoritesOnly ? 'active' : ''}`}
+              onClick={() => setShowFavoritesOnly(prev => !prev)}
+              title="Favorite භාණ්ඩ පමණක් පෙන්වන්න / සියල්ල පෙන්වන්න"
+            >
+              <FiStar style={{ fontSize: '18px', fill: showFavoritesOnly ? '#ffffff' : '#f59e0b', color: showFavoritesOnly ? '#ffffff' : '#f59e0b' }} />
+              <span>Favorites</span>
+              <span className="inv-fav-filter-count">{favoriteCount}</span>
+            </button>
+
+            {/* AI Reorder Predictions Filter Toggle Badge */}
+            <button
+              type="button"
+              className={`inv-ai-filter-btn ${showReorderOnly ? 'active' : ''}`}
+              onClick={() => setShowReorderOnly(prev => !prev)}
+              title="AI මඟින් හඳුනාගත් තොග අවසන් වීමට ආසන්න භාණ්ඩ පෙන්වන්න"
+            >
+              <FiZap style={{ fontSize: '17px' }} />
+              <span>AI ඇණවුම් අවවාද</span>
+              <span className="inv-ai-filter-count">{reorderReport.predictions.length}</span>
+            </button>
+
             {/* Total Inventory Value Badge (for Owner) */}
             {isOwner && (
               <div style={{
@@ -566,6 +668,49 @@ export default function Inventory() {
           {t('items.addItem')}
         </Button>
       </div>
+
+      {/* AI Reorder Alerts Banner */}
+      {!aiBannerDismissed && urgentReorderList.length > 0 && (
+        <div className="inv-ai-banner">
+          <button
+            type="button"
+            className="inv-ai-dismiss"
+            onClick={() => setAiBannerDismissed(true)}
+            title="වසන්න"
+          >
+            <FiX size={16} />
+          </button>
+          <div className="inv-ai-banner-header">
+            <span className="inv-ai-banner-badge">
+              <FiAlertTriangle /> AI Reorder Prediction ({urgentReorderList.length})
+            </span>
+            <span className="inv-ai-banner-sub">
+              විකුණුම් වේගය අනුව ඉදිරි දින 7 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ (තොග Update කිරීමට කාඩ්පත ක්ලික් කරන්න)
+            </span>
+          </div>
+          <div className="inv-ai-cards">
+            {urgentReorderList.slice(0, 6).map(pred => {
+              const matchedItem = items.find(i => i.id === pred.id);
+              return (
+                <div
+                  key={pred.id}
+                  className={`inv-ai-card ${pred.urgency}`}
+                  onClick={() => matchedItem && handleOpenStockUpdate(matchedItem)}
+                  title="තොග Update කිරීමට ක්ලික් කරන්න"
+                >
+                  <div className="inv-ai-card-top">
+                    <span className="inv-ai-card-days">
+                      {pred.daysRemaining === 0 ? '🚫 තොග අවසන්' : `⏳ දින ${pred.daysRemaining}කින් අවසන්`}
+                    </span>
+                    <span className="inv-ai-card-order">+{pred.unitLabel} {pred.suggestedOrderQty}</span>
+                  </div>
+                  <div className="inv-ai-card-msg">{pred.message}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="inventory-toolbar glass-card">
         <div className="search-box">
@@ -593,13 +738,14 @@ export default function Inventory() {
                 <th style={{ minWidth: '155px' }}>මිල සහ ලාභය</th>
                 <th style={{ minWidth: '175px' }}>තොගය සහ මුළු අගය</th>
                 <th style={{ minWidth: '175px' }}>{t('inventory.table.barcode')}</th>
-                <th style={{ textAlign: 'center', width: '155px' }}>{t('inventory.table.actions')}</th>
+                <th style={{ textAlign: 'center', width: '195px' }}>{t('inventory.table.actions')}</th>
               </tr>
             </thead>
             <tbody>
               {filteredItems.length > 0 ? (
                 filteredItems.map(item => {
                   const profit = item.profit !== undefined ? item.profit : ((item.sellPrice || item.price || 0) - (item.purchasePrice || 0));
+                  const isFav = favoriteItemIds.includes(item.id) || Boolean(item.isFavorite);
                   
                   return (
                   <tr key={item.id}>
@@ -648,6 +794,13 @@ export default function Inventory() {
                         <span className="font-bold text-primary" style={{ fontSize: '14.5px', fontWeight: 800 }}>
                           අගය: Rs. {Number((item.stock || 0) * (item.sellPrice || item.price || 0)).toFixed(2)}
                         </span>
+                        {reorderReport.byItemId[item.id] && reorderReport.byItemId[item.id].urgency !== 'healthy' && (
+                          <span className={`inv-row-ai-pill ${reorderReport.byItemId[item.id].urgency}`}>
+                            🤖 {reorderReport.byItemId[item.id].daysRemaining === 0
+                              ? 'තොග අවසන්'
+                              : `~දින ${reorderReport.byItemId[item.id].daysRemaining}න් ඉවරයි`} • ඇණවුම්: {reorderReport.byItemId[item.id].unitLabel} {reorderReport.byItemId[item.id].suggestedOrderQty}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -677,6 +830,14 @@ export default function Inventory() {
                     </td>
                     <td>
                       <div className="action-buttons" style={{ justifyContent: 'center', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className={`icon-btn inv-fav-btn ${isFav ? 'active' : ''}`}
+                          onClick={() => toggleFavorite(item)}
+                          title={isFav ? 'Favorites වලින් ඉවත් කරන්න' : 'Favorite ලෙස එක් කරන්න'}
+                        >
+                          <FiStar size={17} style={{ fill: isFav ? 'currentColor' : 'none' }} />
+                        </button>
                         <button className="icon-btn edit-btn inv-stock-btn" onClick={() => handleOpenStockUpdate(item)} title="Update Stock">
                           <FiRefreshCw size={16} />
                         </button>
