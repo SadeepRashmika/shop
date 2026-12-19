@@ -794,3 +794,316 @@ export function computeDebtorRiskProfiles(
 
   return profiles;
 }
+
+/**
+ * Analyzes overall business trajectory (revenue growth, profit margin shift,
+ * customer traffic, category momentum, credit dependency, and tied-up slow stock)
+ * to predict where the business is heading and recommend concrete next actions.
+ */
+export function computeBusinessDirection(
+  transactions = [],
+  items = [],
+  debtors = [],
+  invMap = {},
+  referenceNow = getNow()
+) {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const now = referenceNow instanceof Date ? referenceNow : new Date(referenceNow);
+  const endOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+
+  // Determine earliest transaction to adapt window (30d vs 14d vs 7d) cleanly
+  let earliestMs = endOfTodayMs;
+  const parsedTxns = [];
+  transactions.forEach(txn => {
+    const dt = toDateObject(txn.timestamp || txn.date);
+    if (!dt) return;
+    const ms = dt.getTime();
+    if (ms < earliestMs) earliestMs = ms;
+    parsedTxns.push({ txn, ms });
+  });
+
+  const historyDays = Math.max(1, Math.ceil((endOfTodayMs - earliestMs) / DAY_MS));
+  const periodDays = historyDays >= 45 ? 30 : historyDays >= 20 ? 14 : 7;
+
+  const curStartMs = endOfTodayMs - periodDays * DAY_MS;
+  const prevStartMs = curStartMs - periodDays * DAY_MS;
+
+  const makeAgg = () => ({
+    sales: 0,
+    profit: 0,
+    count: 0,
+    creditSales: 0,
+    cashSales: 0,
+    catRevenue: {}
+  });
+
+  const cur = makeAgg();
+  const prev = makeAgg();
+  const soldInLast30Ids = new Set();
+  const soldInLast30Names = new Set();
+  const last30Cutoff = endOfTodayMs - 30 * DAY_MS;
+
+  parsedTxns.forEach(({ txn, ms }) => {
+    const total = Number(txn.total) || 0;
+    let profit = Number(txn.profit);
+    if (Number.isNaN(profit)) {
+      let cost = 0;
+      (txn.items || []).forEach(it => {
+        const inv = invMap[it.id] || invMap[it.name];
+        const uc = (it.purchasePrice !== undefined && it.purchasePrice !== null && !Number.isNaN(Number(it.purchasePrice)))
+          ? Number(it.purchasePrice)
+          : (inv ? (Number(inv.purchasePrice) || 0) : 0);
+        cost += (Number(it.quantity) || 0) * uc;
+      });
+      profit = total - cost;
+    }
+
+    if (ms >= last30Cutoff && ms <= endOfTodayMs) {
+      (txn.items || []).forEach(it => {
+        if (it.id) soldInLast30Ids.add(it.id);
+        if (it.name) soldInLast30Names.add(it.name.trim().toLowerCase());
+      });
+    }
+
+    let bucket = null;
+    if (ms > curStartMs && ms <= endOfTodayMs) bucket = cur;
+    else if (ms > prevStartMs && ms <= curStartMs) bucket = prev;
+    if (!bucket) return;
+
+    bucket.sales += total;
+    bucket.profit += profit;
+    bucket.count += 1;
+
+    if (txn.paymentMethod === 'credit') {
+      const upfront = Number(txn.paidAmount !== undefined ? txn.paidAmount : (txn.tenderedAmount || 0));
+      const credAmt = txn.creditAmount !== undefined
+        ? Number(txn.creditAmount)
+        : (upfront > 0 ? Math.max(0, total - upfront) : total);
+      bucket.creditSales += credAmt;
+      bucket.cashSales += Math.max(0, total - credAmt);
+    } else {
+      bucket.cashSales += total;
+    }
+
+    (txn.items || []).forEach(it => {
+      const inv = invMap[it.id] || invMap[it.name];
+      const cat = (inv?.category || it.category || 'වෙනත් භාණ්ඩ').toString().trim() || 'වෙනත් භාණ්ඩ';
+      const qty = Number(it.quantity) || 0;
+      const rev = Number(it.subtotal) || ((Number(it.sellPrice) || 0) * qty) || 0;
+      bucket.catRevenue[cat] = (bucket.catRevenue[cat] || 0) + rev;
+    });
+  });
+
+  const calcGrowthPct = (cVal, pVal) => {
+    if (pVal <= 0) return cVal > 0 ? 100 : 0;
+    return Math.round(((cVal - pVal) / pVal) * 1000) / 10;
+  };
+
+  const hasComparisonData = cur.count > 0 && prev.count > 0;
+  const revenueGrowthPct = hasComparisonData ? calcGrowthPct(cur.sales, prev.sales) : 0;
+  const profitGrowthPct = hasComparisonData ? calcGrowthPct(cur.profit, prev.profit) : 0;
+  const txnGrowthPct = hasComparisonData ? calcGrowthPct(cur.count, prev.count) : 0;
+
+  const avgBillCurrent = cur.count > 0 ? cur.sales / cur.count : 0;
+  const avgBillPrev = prev.count > 0 ? prev.sales / prev.count : 0;
+  const avgBillGrowthPct = hasComparisonData ? calcGrowthPct(avgBillCurrent, avgBillPrev) : 0;
+
+  const marginCurrentPct = cur.sales > 0 ? Math.round((cur.profit / cur.sales) * 1000) / 10 : 0;
+  const marginPrevPct = prev.sales > 0 ? Math.round((prev.profit / prev.sales) * 1000) / 10 : 0;
+  const marginDeltaPct = hasComparisonData ? Math.round((marginCurrentPct - marginPrevPct) * 10) / 10 : 0;
+
+  const creditShareCurrentPct = cur.sales > 0 ? Math.round((cur.creditSales / cur.sales) * 1000) / 10 : 0;
+  const creditSharePrevPct = prev.sales > 0 ? Math.round((prev.creditSales / prev.sales) * 1000) / 10 : 0;
+  const creditShiftPct = hasComparisonData ? Math.round((creditShareCurrentPct - creditSharePrevPct) * 10) / 10 : 0;
+
+  const totalOutstandingDebt = debtors.reduce((sum, d) => sum + Math.max(0, Number(d.totalOwed) || 0), 0);
+
+  // Category momentum
+  const allCats = new Set([...Object.keys(cur.catRevenue), ...Object.keys(prev.catRevenue)]);
+  const catMomentum = [];
+  allCats.forEach(cat => {
+    const cRev = cur.catRevenue[cat] || 0;
+    const pRev = prev.catRevenue[cat] || 0;
+    const delta = cRev - pRev;
+    const pct = pRev > 0 ? Math.round(((cRev - pRev) / pRev) * 100) : (cRev > 0 ? 100 : 0);
+    catMomentum.push({ category: cat, curRevenue: cRev, prevRevenue: pRev, delta, pct });
+  });
+
+  const topGrowingCategories = catMomentum
+    .filter(c => c.curRevenue >= 500 && c.delta > 0 && c.pct >= 5)
+    .sort((a, b) => b.delta - a.delta)
+    .slice(0, 3);
+
+  const decliningCategories = catMomentum
+    .filter(c => c.prevRevenue >= 1000 && c.delta < 0 && c.pct <= -8)
+    .sort((a, b) => a.delta - b.delta)
+    .slice(0, 2);
+
+  // Slow / tied-up stock in last 30 days
+  let slowStockCount = 0;
+  let slowStockValue = 0;
+  items.forEach(it => {
+    const stock = Number(it.stock) || 0;
+    const cost = Number(it.purchasePrice) || 0;
+    if (stock <= 0) return;
+    const nameKey = (it.name || '').trim().toLowerCase();
+    if (!soldInLast30Ids.has(it.id) && !soldInLast30Names.has(nameKey)) {
+      slowStockCount += 1;
+      if (cost > 0) slowStockValue += stock * cost;
+    }
+  });
+
+  // Next 30-day revenue & profit projection
+  const curDailyAvgSales = cur.sales / periodDays;
+  const curDailyAvgProfit = cur.profit / periodDays;
+  const momentumFactor = hasComparisonData
+    ? 1 + Math.max(-0.22, Math.min(0.25, (revenueGrowthPct / 100) * 0.45))
+    : 1;
+  const projectedNext30Sales = Math.round(curDailyAvgSales * 30 * momentumFactor);
+  const projectedNext30Profit = Math.round(curDailyAvgProfit * 30 * momentumFactor);
+
+  // Business Health / Momentum Score (0-100)
+  let healthScore = 62;
+  if (hasComparisonData) {
+    if (revenueGrowthPct >= 12) healthScore += 16;
+    else if (revenueGrowthPct >= 3) healthScore += 8;
+    else if (revenueGrowthPct <= -12) healthScore -= 18;
+    else if (revenueGrowthPct <= -4) healthScore -= 9;
+
+    if (profitGrowthPct >= 12) healthScore += 12;
+    else if (profitGrowthPct >= 3) healthScore += 6;
+    else if (profitGrowthPct <= -12) healthScore -= 14;
+    else if (profitGrowthPct <= -4) healthScore -= 7;
+
+    if (txnGrowthPct >= 5) healthScore += 6;
+    else if (txnGrowthPct <= -10) healthScore -= 8;
+
+    if (marginDeltaPct >= 1.5) healthScore += 5;
+    else if (marginDeltaPct <= -2.0) healthScore -= 8;
+  }
+
+  if (creditShareCurrentPct >= 35) healthScore -= 12;
+  else if (creditShareCurrentPct >= 25) healthScore -= 6;
+  if (creditShiftPct >= 8) healthScore -= 6;
+  if (debtors.length > 0 && cur.sales > 0 && totalOutstandingDebt > (curDailyAvgSales * 30) * 0.8) {
+    healthScore -= 8;
+  }
+
+  healthScore = Math.max(15, Math.min(98, Math.round(healthScore)));
+
+  let direction = 'stable';
+  let directionTitle = '⚖️ ස්ථාවර මට්ටමක ගමන් කරයි (Stable)';
+  let directionHeadline = 'ව්‍යාපාරයේ විකුණුම් හා ලාභය ස්ථාවර රටාවක පවතී.';
+
+  if (!hasComparisonData) {
+    direction = 'baseline';
+    directionTitle = '📊 දත්ත රැස්වෙමින් පවතී (Early Baseline)';
+    directionHeadline = `දැනට පසුගිය දින ${periodDays}ක දත්ත විශ්ලේෂණය කර ඇත. ඉදිරි සති කිහිපයේ දත්ත එක් වූ පසු වර්ධන ප්‍රවණතාව තවත් නිවැරදිව පෙන්වනු ඇත.`;
+  } else if (healthScore >= 75 && revenueGrowthPct >= 8) {
+    direction = 'accelerating';
+    directionTitle = '🚀 ශීඝ්‍ර වර්ධන දිශාවකට යයි (Strong Growth)';
+    directionHeadline = `පසුගිය දින ${periodDays}ට සාපේක්ෂව ආදායම +${revenueGrowthPct}% කින් සහ ලාභය ${profitGrowthPct >= 0 ? `+${profitGrowthPct}%` : `${profitGrowthPct}%`} කින් වර්ධනය වී ඇත — ව්‍යාපාරය ඉතා ශක්තිමත් ඉදිරි ගමනක පවතී.`;
+  } else if (healthScore >= 60 && revenueGrowthPct >= 0) {
+    direction = 'growing';
+    directionTitle = '📈 ධනාත්මක වර්ධනයක් පෙන්නුම් කරයි (Steady Growth)';
+    directionHeadline = `ආදායම +${revenueGrowthPct}% කින් ඉහළ ගොස් ඇති අතර, පාරිභෝගික ගනුදෙනු හොඳ මට්ටමක පවතී.`;
+  } else if (creditShareCurrentPct >= 30 || creditShiftPct >= 8 || marginDeltaPct <= -2.5) {
+    direction = 'caution';
+    directionTitle = '⚠️ ප්‍රවේශම් විය යුතු මට්ටමක් (Cash/Margin Alert)';
+    directionHeadline = 'විකුණුම් පැවතියද ණයට දීම් වැඩිවීම හෝ ලාභ ප්‍රතිශතය අඩුවීම නිසා මුදල් ප්‍රවාහය ගැන අවධානය යොමු කළ යුතුය.';
+  } else if (healthScore < 48 || revenueGrowthPct <= -8) {
+    direction = 'declining';
+    directionTitle = '📉 පසුබෑමක් පෙන්නුම් කරයි (Slowdown Warning)';
+    directionHeadline = `පෙර දින ${periodDays}ට වඩා ආදායම ${revenueGrowthPct}% කින් අඩු වී ඇත — පාරිභෝගික ආකර්ෂණය හා වේගවත් භාණ්ඩ තොග ගැන අවධානය දෙන්න.`;
+  } else {
+    direction = 'stable';
+    directionTitle = '⚖️ ස්ථාවර මට්ටමක ගමන් කරයි (Stable)';
+    directionHeadline = `පෙර දින ${periodDays}ට සාපේක්ෂව ආදායම (${revenueGrowthPct >= 0 ? `+${revenueGrowthPct}%` : `${revenueGrowthPct}%`}) ස්ථාවර පරාසයක පවතී.`;
+  }
+
+  // Strategic actionable Sinhala bullet insights
+  const insights = [];
+
+  if (hasComparisonData) {
+    if (txnGrowthPct >= 5) {
+      insights.push({
+        type: 'positive',
+        text: `පාරිභෝගික පැමිණීම (බිල් ගණන) +${txnGrowthPct}% කින් වැඩි වී ඇත (සාමාන්‍ය බිලක්: Rs. ${Math.round(avgBillCurrent).toLocaleString('en-LK')}).`
+      });
+    } else if (txnGrowthPct <= -8) {
+      insights.push({
+        type: 'warning',
+        text: `පාරිභෝගික බිල් ගණන ${txnGrowthPct}% කින් අඩු වී ඇත — අත්‍යවශ්‍ය භාණ්ඩ මිල හා තොග තත්ත්වය පරීක්ෂා කරන්න.`
+      });
+    }
+  }
+
+  if (topGrowingCategories.length > 0) {
+    const names = topGrowingCategories.map(c => `${c.category} (+${c.pct}%)`).join(', ');
+    insights.push({
+      type: 'positive',
+      text: `ව්‍යාපාරය ඉදිරියට ගෙන යන ප්‍රධාන කාණ්ඩ: ${names} — මෙම භාණ්ඩ තොග අඩු නොවී තබාගන්න.`
+    });
+  }
+
+  if (decliningCategories.length > 0) {
+    const names = decliningCategories.map(c => `${c.category} (${c.pct}%)`).join(', ');
+    insights.push({
+      type: 'warning',
+      text: `අලෙවිය අඩු වෙමින් පවතින කාණ්ඩ: ${names} — මේවාට අලුත් තොග ගැනීම සීමා කරන්න.`
+    });
+  }
+
+  if (creditShareCurrentPct >= 25 || creditShiftPct >= 5) {
+    insights.push({
+      type: 'warning',
+      text: `මුළු විකුණුම් වලින් ${creditShareCurrentPct}% ක් ණයට ගොස් ඇත${creditShiftPct >= 5 ? ` (පෙරට වඩා +${creditShiftPct}% වැඩිය)` : ''}. මුදල් අතේ තබාගැනීමට High Risk ණය සීමා කරන්න.`
+    });
+  } else if (cur.sales > 0) {
+    insights.push({
+      type: 'positive',
+      text: `අත්පිට මුදල් (Cash) විකුණුම් ${(100 - creditShareCurrentPct).toFixed(1)}% ක් ලෙස ශක්තිමත්ව පවතී.`
+    });
+  }
+
+  if (hasComparisonData && marginDeltaPct <= -1.5) {
+    insights.push({
+      type: 'warning',
+      text: `ලාභ ප්‍රතිශතය ${marginPrevPct}% සිට ${marginCurrentPct}% දක්වා අඩු වී ඇත — තොග මිල ඉහළ ගිය භාණ්ඩවල විකුණුම් මිල යාවත්කාලීන කරන්න.`
+    });
+  }
+
+  if (slowStockCount > 0 && slowStockValue >= 5000) {
+    insights.push({
+      type: 'info',
+      text: `දින 30කින් විකුණී නැති භාණ්ඩ වර්ග ${slowStockCount}ක Rs. ${Math.round(slowStockValue).toLocaleString('en-LK')}ක් තොග වශයෙන් හිරවී ඇත — ඉදිරියේදී මේවා ඉක්මනින් අලෙවි කිරීමට යොමු වන්න.`
+    });
+  }
+
+  return {
+    hasData: cur.count > 0 || prev.count > 0,
+    hasComparisonData,
+    periodDays,
+    direction,
+    directionTitle,
+    directionHeadline,
+    healthScore,
+    revenueGrowthPct,
+    profitGrowthPct,
+    txnGrowthPct,
+    avgBillCurrent,
+    avgBillGrowthPct,
+    marginCurrentPct,
+    marginDeltaPct,
+    creditShareCurrentPct,
+    creditShiftPct,
+    totalOutstandingDebt,
+    projectedNext30Sales,
+    projectedNext30Profit,
+    topGrowingCategories,
+    decliningCategories,
+    slowStockCount,
+    slowStockValue,
+    insights
+  };
+}

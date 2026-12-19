@@ -28,10 +28,10 @@ import BillModal from '../../components/common/BillModal';
 import { generateBillPDF } from '../../services/receiptService';
 import {
   FiBarChart2, FiDollarSign, FiShoppingBag, FiTrendingUp,
-  FiActivity, FiArrowUpRight, FiArrowDownRight, FiDownload, FiPrinter, FiCalendar, FiSearch, FiFileText, FiLayers, FiEye, FiAlertTriangle, FiPackage, FiZap
+  FiActivity, FiArrowUpRight, FiArrowDownRight, FiDownload, FiPrinter, FiCalendar, FiSearch, FiFileText, FiLayers, FiEye, FiAlertTriangle, FiPackage, FiZap, FiCompass
 } from 'react-icons/fi';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LineChart, Line, Legend, ReferenceLine } from 'recharts';
-import { computeSalesForecast, computeReorderPredictions, extractBrandGroups, matchesBrandOrQuery } from '../../services/aiForecastService';
+import { computeSalesForecast, computeReorderPredictions, computeBusinessDirection, extractBrandGroups, matchesBrandOrQuery } from '../../services/aiForecastService';
 import * as XLSX from 'xlsx';
 import './Reports.css';
 
@@ -76,6 +76,7 @@ export default function Reports() {
   // Shared invMap ref so onSnapshot listener can access it
   const [invMap, setInvMap] = useState({});
   const [itemsList, setItemsList] = useState([]);
+  const [debtorsList, setDebtorsList] = useState([]);
   const [reorderUrgencyFilter, setReorderUrgencyFilter] = useState('all'); // 'all', 'critical', 'warning'
   const [reorderCategoryFilter, setReorderCategoryFilter] = useState('සියල්ල');
   const [reorderBrandFilter, setReorderBrandFilter] = useState('all');
@@ -396,6 +397,13 @@ export default function Reports() {
         setInvMap(map);
         setItemsList(list);
         setStats(prev => ({ ...prev, totalItems, lowStock: lowStockCount }));
+
+        try {
+          const debtorSnap = await getDocs(collection(db, 'debtors'));
+          setDebtorsList(debtorSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        } catch (dErr) {
+          console.warn('Debtors fetch for AI direction skipped:', dErr);
+        }
       } catch (err) {
         console.error('Inventory fetch error:', err);
       }
@@ -410,6 +418,10 @@ export default function Reports() {
   const reorderReport = useMemo(() => {
     return computeReorderPredictions(itemsList, allTxns, getNow());
   }, [itemsList, allTxns]);
+
+  const businessDirection = useMemo(() => {
+    return computeBusinessDirection(allTxns, itemsList, debtorsList, invMap, getNow());
+  }, [allTxns, itemsList, debtorsList, invMap]);
 
   useEffect(() => {
     if (Object.keys(invMap).length === 0) return; // Wait for inventory
@@ -1353,6 +1365,95 @@ export default function Reports() {
                         </div>
                       )}
                     </div>
+
+                    {/* AI Business Direction & Growth Trajectory Panel */}
+                    {businessDirection.hasData && (
+                      <div className={`ai-direction-panel dir-${businessDirection.direction}`}>
+                        <div className="ai-panel-header">
+                          <div>
+                            <div className="ai-panel-title">
+                              <span className="ai-badge direction"><FiCompass /> AI ව්‍යාපාර දිශානතිය</span>
+                              <span>{businessDirection.directionTitle}</span>
+                            </div>
+                            <div className="ai-panel-subtitle">
+                              {businessDirection.directionHeadline}
+                            </div>
+                          </div>
+
+                          <div className={`ai-health-score dir-${businessDirection.direction}`}>
+                            <span className="ai-health-label">ව්‍යාපාර සෞඛ්‍ය ලකුණු</span>
+                            <strong>{businessDirection.healthScore} / 100</strong>
+                          </div>
+                        </div>
+
+                        <div className="ai-direction-kpis">
+                          <div className="ai-dir-card">
+                            <div className="ai-dir-label">🔮 ඉදිරි දින 30 අපේක්ෂිත ආදායම</div>
+                            <div className="ai-dir-value primary">
+                              Rs. {Number(businessDirection.projectedNext30Sales).toLocaleString('en-LK')}
+                            </div>
+                            <div className="ai-dir-sub">
+                              අපේක්ෂිත ශුද්ධ ලාභය: ~Rs. {Number(businessDirection.projectedNext30Profit).toLocaleString('en-LK')}
+                            </div>
+                          </div>
+
+                          <div className="ai-dir-card">
+                            <div className="ai-dir-label">📊 දින {businessDirection.periodDays}ක වර්ධන වේගය</div>
+                            <div className={`ai-dir-value ${businessDirection.revenueGrowthPct >= 0 ? 'pos' : 'neg'}`}>
+                              {businessDirection.hasComparisonData
+                                ? `${businessDirection.revenueGrowthPct >= 0 ? '+' : ''}${businessDirection.revenueGrowthPct}% ආදායම`
+                                : 'මූලික දත්ත'}
+                            </div>
+                            <div className="ai-dir-sub">
+                              {businessDirection.hasComparisonData
+                                ? `ලාභ වෙනස: ${businessDirection.profitGrowthPct >= 0 ? '+' : ''}${businessDirection.profitGrowthPct}% | බිල් ගණන: ${businessDirection.txnGrowthPct >= 0 ? '+' : ''}${businessDirection.txnGrowthPct}%`
+                                : 'සංසන්දනයට තවත් දින දත්ත එක්වෙමින් පවතී'}
+                            </div>
+                          </div>
+
+                          <div className="ai-dir-card">
+                            <div className="ai-dir-label">💹 ලාභ ප්‍රතිශතය (Margin)</div>
+                            <div className="ai-dir-value">
+                              {businessDirection.marginCurrentPct}%
+                              {businessDirection.hasComparisonData && businessDirection.marginDeltaPct !== 0 && (
+                                <span className={`ai-dir-delta ${businessDirection.marginDeltaPct >= 0 ? 'pos' : 'neg'}`}>
+                                  {' '}({businessDirection.marginDeltaPct >= 0 ? '+' : ''}{businessDirection.marginDeltaPct}%)
+                                </span>
+                              )}
+                            </div>
+                            <div className="ai-dir-sub">
+                              සාමාන්‍ය බිලක්: Rs. {Math.round(businessDirection.avgBillCurrent).toLocaleString('en-LK')}
+                            </div>
+                          </div>
+
+                          <div className="ai-dir-card">
+                            <div className="ai-dir-label">💳 ණයට යන ප්‍රතිශතය</div>
+                            <div className={`ai-dir-value ${businessDirection.creditShareCurrentPct >= 30 ? 'neg' : ''}`}>
+                              {businessDirection.creditShareCurrentPct}%
+                            </div>
+                            <div className="ai-dir-sub">
+                              මුළු හිඟ ණය: Rs. {Math.round(businessDirection.totalOutstandingDebt).toLocaleString('en-LK')}
+                            </div>
+                          </div>
+                        </div>
+
+                        {businessDirection.insights.length > 0 && (
+                          <div className="ai-direction-insights">
+                            <div className="ai-dir-insights-title">🧭 AI උපදෙස් සහ ඉදිරි පියවර:</div>
+                            <div className="ai-dir-insights-list">
+                              {businessDirection.insights.map((ins, i) => (
+                                <div key={i} className={`ai-dir-insight-item type-${ins.type}`}>
+                                  <span className="ai-dir-insight-icon">
+                                    {ins.type === 'positive' ? '✅' : ins.type === 'warning' ? '⚠️' : '💡'}
+                                  </span>
+                                  <span>{ins.text}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Dedicated Rice (සහල්) Sales Section: Daily or Monthly View */}
                     <div style={{

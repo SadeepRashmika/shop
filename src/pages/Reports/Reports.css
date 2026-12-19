@@ -1035,3 +1035,187 @@
   font-weight: 700;
   color: var(--text-primary);
 }
+
+/* ============================================
+   AI BUSINESS DIRECTION & GROWTH PANEL
+   ============================================ */
+.ai-direction-panel {
+  margin-top: 22px;
+  margin-bottom: 24px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(59, 130, 246, 0.28);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08) 0%, rgba(16, 185, 129, 0.06) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ai-direction-panel.dir-accelerating,
+.ai-direction-panel.dir-growing {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(59, 130, 246, 0.06) 100%);
+}
+
+.ai-direction-panel.dir-caution,
+.ai-direction-panel.dir-declining {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.09) 0%, rgba(239, 68, 68, 0.06) 100%);
+}
+
+[data-theme="light"] .ai-direction-panel.dir-accelerating,
+[data-theme="light"] .ai-direction-panel.dir-growing {
+  background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+  border-color: #86efac;
+}
+
+[data-theme="light"] .ai-direction-panel.dir-caution,
+[data-theme="light"] .ai-direction-panel.dir-declining {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef2f2 100%);
+  border-color: #fcd34d;
+}
+
+[data-theme="light"] .ai-direction-panel.dir-stable,
+[data-theme="light"] .ai-direction-panel.dir-baseline {
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border-color: #bfdbfe;
+}
+
+.ai-badge.direction {
+  background: linear-gradient(135deg, #2563eb, #0d9488);
+  color: #ffffff;
+}
+
+.ai-health-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-color);
+  min-width: 140px;
+}
+
+.ai-health-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ai-health-score strong {
+  font-size: 1.28rem;
+  font-weight: 900;
+  color: #10b981;
+}
+
+.ai-health-score.dir-caution strong,
+.ai-health-score.dir-declining strong {
+  color: #f59e0b;
+}
+
+.ai-direction-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 12px;
+}
+
+.ai-dir-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-dir-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ai-dir-value {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.ai-dir-value.primary {
+  color: #2563eb;
+}
+
+[data-theme="dark"] .ai-dir-value.primary {
+  color: #60a5fa;
+}
+
+.ai-dir-value.pos,
+.ai-dir-delta.pos {
+  color: #10b981;
+}
+
+.ai-dir-value.neg,
+.ai-dir-delta.neg {
+  color: #ef4444;
+}
+
+.ai-dir-delta {
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.ai-dir-sub {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.ai-direction-insights {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.ai-dir-insights-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+
+.ai-dir-insights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-dir-insight-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.08);
+  line-height: 1.45;
+}
+
+.ai-dir-insight-item.type-positive {
+  background: rgba(16, 185, 129, 0.09);
+  border-left: 3px solid #10b981;
+}
+
+.ai-dir-insight-item.type-warning {
+  background: rgba(245, 158, 11, 0.1);
+  border-left: 3px solid #f59e0b;
+}
+
+.ai-dir-insight-item.type-info {
+  background: rgba(59, 130, 246, 0.09);
+  border-left: 3px solid #3b82f6;
+}
