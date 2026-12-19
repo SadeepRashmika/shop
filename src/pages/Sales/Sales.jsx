@@ -1942,30 +1942,59 @@ export default function Sales() {
       <div className="sales-container">
         {/* Left Side: Items Selection */}
         <div className="sales-left">
-          <div className="page-header mb-4">
+          <div className="page-header sales-page-header mb-4">
             <h1 className="page-title gradient-text">{t('sales.title')}</h1>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button className="bill-search-btn glass" onClick={() => handleOpenMillingModal('wee')} title="කෙටීමේ ගාස්තු (වී [*] / පොල් [/])" style={{ borderColor: '#eab308', color: '#eab308' }}>
-                <FiSettings /> <span>කෙටීමේ ගාස්තු [* / /]</span>
-              </button>
-              <button className="bill-search-btn glass" onClick={handleOpenQuickCustomItem} title="නොමැති භාණ්ඩයක් එකතු කරන්න (.)" style={{ borderColor: 'var(--success-400)', color: 'var(--success-400)' }}>
-                <FiEdit3 /> <span>නොමැති භාණ්ඩ [.]</span>
-              </button>
-              <button className="bill-search-btn glass" onClick={handleOpenBagModal} title="බෑග් එකේ මිල ගසා cart එකට add කරන්න [0]" style={{ borderColor: '#f97316', color: '#f97316' }}>
-                🛍️ <span>බෑග් [0]</span>
-              </button>
-              <button className="bill-search-btn glass" onClick={handleOpenReloadModal} title={t('reload.title')} style={{ borderColor: 'var(--primary-500)', color: 'var(--primary-400)' }}>
-                <FiZap /> <span>{t('reload.quickReload')}</span>
+            <div className="sales-quick-actions">
+              <button
+                type="button"
+                className="sales-action-pill milling"
+                onClick={() => handleOpenMillingModal('wee')}
+                title="කෙටීමේ ගාස්තු (වී [*] / පොල් [/])"
+              >
+                <FiSettings className="pill-icon" />
+                <span>කෙටීමේ ගාස්තු</span>
+                <kbd className="pill-kbd">* / /</kbd>
               </button>
               <button
-                className="bill-search-btn glass"
+                type="button"
+                className="sales-action-pill custom-item"
+                onClick={handleOpenQuickCustomItem}
+                title="නොමැති භාණ්ඩයක් එකතු කරන්න (.)"
+              >
+                <FiEdit3 className="pill-icon" />
+                <span>නොමැති භාණ්ඩ</span>
+                <kbd className="pill-kbd">.</kbd>
+              </button>
+              <button
+                type="button"
+                className="sales-action-pill bag"
+                onClick={handleOpenBagModal}
+                title="බෑග් එකේ මිල ගසා cart එකට add කරන්න [0]"
+              >
+                <span className="pill-emoji">🛍️</span>
+                <span>බෑග්</span>
+                <kbd className="pill-kbd">0</kbd>
+              </button>
+              <button
+                type="button"
+                className="sales-action-pill reload"
+                onClick={handleOpenReloadModal}
+                title={t('reload.title')}
+              >
+                <FiZap className="pill-icon" />
+                <span>{t('reload.quickReload')}</span>
+              </button>
+              <button
+                type="button"
+                className="sales-action-pill bill-search"
                 onClick={() => {
                   setBillSearchModal(true);
                   handleBillSearch('l');
                 }}
                 title={t('sales.searchBill')}
               >
-                <FiFileText /> <span>{t('sales.searchBill')}</span>
+                <FiFileText className="pill-icon" />
+                <span>{t('sales.searchBill')}</span>
               </button>
             </div>
           </div>
