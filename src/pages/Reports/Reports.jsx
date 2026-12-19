@@ -457,7 +457,7 @@ export default function Reports() {
         });
 
         if (txnDate) {
-          const dayKey = txnDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          const dayKey = `${txnDate.getFullYear()}-${String(txnDate.getMonth() + 1).padStart(2, '0')}-${String(txnDate.getDate()).padStart(2, '0')}`;
           dailySalesMap[dayKey] = (dailySalesMap[dayKey] || 0) + total;
         }
       });
@@ -474,14 +474,15 @@ export default function Reports() {
         }));
       setChartData(sortedItems);
 
-      const last7Days = [];
+      const last14Days = [];
       const now = getNow();
-      for (let i = 6; i >= 0; i--) {
+      for (let i = 13; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-        const key = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        last7Days.push({ name: key, sales: dailySalesMap[key] || 0 });
+        const lookupKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        last14Days.push({ name: label, sales: dailySalesMap[lookupKey] || 0 });
       }
-      setDailyChartData(last7Days);
+      setDailyChartData(last14Days);
 
       transactions.sort((a, b) => {
         const tB = toDateObject(b.timestamp || b.date)?.getTime() || 0;
@@ -1185,10 +1186,10 @@ export default function Reports() {
                       )}
                     </div>
 
-                    {/* 7-Day Sales Trend Line Chart */}
+                    {/* 14-Day Sales Trend Line Chart */}
                     <div>
                       <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        📈 පසුගිය දිනයන් 7 ක් විකුණුම් (7-Day Sales Trend)
+                        📈 පසුගිය දිනයන් 14 ක් විකුණුම් (14-Day Sales Trend)
                       </div>
                       {dailyChartData.some(d => d.sales > 0) ? (
                         <ResponsiveContainer width="100%" height={200}>
@@ -1200,7 +1201,7 @@ export default function Reports() {
                               </linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                            <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} />
+                            <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} interval={0} padding={{ left: 10, right: 10 }} />
                             <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={v => `Rs.${(v/1000).toFixed(0)}k`} />
                             <Tooltip
                               contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.15)', padding: '10px 14px' }}
@@ -1212,14 +1213,14 @@ export default function Reports() {
                               dataKey="sales"
                               stroke="url(#lineGrad)"
                               strokeWidth={3}
-                              dot={{ fill: '#8b5cf6', r: 5, strokeWidth: 2, stroke: '#fff' }}
+                              dot={{ fill: '#8b5cf6', r: 4, strokeWidth: 2, stroke: '#fff' }}
                               activeDot={{ r: 7, fill: '#3b82f6' }}
                             />
                           </LineChart>
                         </ResponsiveContainer>
                       ) : (
                         <div className="empty-chart" style={{ padding: '30px', fontSize: '13px' }}>
-                          පසුගිය දිනයන් 7 ක් ගනුදෙනු නොමැත
+                          පසුගිය දිනයන් 14 ක් ගනුදෙනු නොමැත
                         </div>
                       )}
                     </div>

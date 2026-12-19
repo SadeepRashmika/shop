@@ -9,7 +9,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: local('Noto Sans Sinhala'), local('Iskoola Pota'), local('Nirmala UI'), url('/fonts/NotoSansSinhala-Regular.ttf') format('truetype');
+  src: local('Noto Sans Sinhala'), url('/fonts/NotoSansSinhala-Regular.ttf') format('truetype');
 }
 
 @font-face {
@@ -17,7 +17,7 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: local('Noto Sans Sinhala SemiBold'), local('Noto Sans Sinhala'), local('Iskoola Pota'), local('Nirmala UI'), url('/fonts/NotoSansSinhala-SemiBold.ttf') format('truetype');
+  src: local('Noto Sans Sinhala SemiBold'), url('/fonts/NotoSansSinhala-SemiBold.ttf') format('truetype');
 }
 
 @font-face {
@@ -25,7 +25,7 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: local('Noto Sans Sinhala Bold'), local('Noto Sans Sinhala'), local('Iskoola Pota'), local('Nirmala UI'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
+  src: local('Noto Sans Sinhala Bold'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
 }
 
 @font-face {
@@ -33,7 +33,7 @@
   font-style: normal;
   font-weight: 800;
   font-display: swap;
-  src: local('Noto Sans Sinhala ExtraBold'), local('Noto Sans Sinhala Bold'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
+  src: local('Noto Sans Sinhala ExtraBold'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
 }
 
 @font-face {
@@ -41,7 +41,7 @@
   font-style: normal;
   font-weight: 900;
   font-display: swap;
-  src: local('Noto Sans Sinhala Black'), local('Noto Sans Sinhala Bold'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
+  src: local('Noto Sans Sinhala Black'), url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype');
 }
 
 /* ============================================
@@ -82,14 +82,14 @@
   --bg-glass: #171738;
   --bg-input: #1d1d45;
 
-  --text-primary: #f1f1f7;
-  --text-secondary: #a0a0c0;
-  --text-muted: #6b6b8d;
+  --text-primary: #ffffff;
+  --text-secondary: #d4d4ee;
+  --text-muted: #a6a6c9;
   --text-inverse: #0a0a1a;
 
-  --border-color: rgba(255, 255, 255, 0.08);
+  --border-color: rgba(255, 255, 255, 0.16);
   --border-focus: var(--primary-400);
-  --border-glass: rgba(255, 255, 255, 0.12);
+  --border-glass: rgba(255, 255, 255, 0.2);
 
   /* — Gradients — */
   --gradient-primary: linear-gradient(135deg, #6c2bd9 0%, #22d3ee 100%);
@@ -108,8 +108,8 @@
   --font-body: 'Noto Sans Sinhala', 'Inter', 'Iskoola Pota', 'Nirmala UI', system-ui, -apple-system, sans-serif;
   --font-heading: 'Outfit', 'Noto Sans Sinhala', 'Inter', 'Iskoola Pota', sans-serif;
 
-  --fs-xs: 0.75rem;
-  --fs-sm: 0.875rem;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.92rem;
   --fs-base: 1rem;
   --fs-md: 1.125rem;
   --fs-lg: 1.25rem;
@@ -144,7 +144,7 @@
   --transition-slow: 400ms cubic-bezier(0.4, 0, 0.2, 1);
 
   /* — Layout — */
-  --sidebar-width: 260px;
+  --sidebar-width: 275px;
   --sidebar-collapsed: 70px;
   --navbar-height: 64px;
   --container-max: 1200px;
@@ -163,14 +163,14 @@
   --bg-glass: #ffffff;
   --bg-input: #f8fafc;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-primary: #090d16;
+  --text-secondary: #1e293b;
+  --text-muted: #334155;
   --text-inverse: #ffffff;
 
-  --border-color: rgba(0, 0, 0, 0.1);
+  --border-color: rgba(0, 0, 0, 0.18);
   --border-focus: var(--primary-500);
-  --border-glass: rgba(0, 0, 0, 0.08);
+  --border-glass: rgba(0, 0, 0, 0.15);
 
   /* — Gradients — */
   --gradient-card: linear-gradient(135deg, rgba(108, 43, 217, 0.08) 0%, rgba(34, 211, 238, 0.04) 100%);
@@ -210,7 +210,8 @@ body {
   font-family: var(--font-body);
   background: var(--bg-primary);
   color: var(--text-primary);
-  line-height: 1.6;
+  font-weight: 500;
+  line-height: 1.65;
   min-height: 100vh;
   overflow-x: hidden;
   transition: background-color 0.3s ease, color 0.3s ease;
@@ -408,7 +409,8 @@ ul, ol {
 
 .page-subtitle {
   font-size: var(--fs-sm);
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text-secondary);
   margin-top: var(--space-1);
 }
 
@@ -443,11 +445,13 @@ ul, ol {
   border: none;
   outline: none;
   color: var(--text-primary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
+  font-weight: 600;
 }
 
 .search-input::placeholder {
   color: var(--text-muted);
+  font-weight: 500;
 }
 
 /* ============================================
@@ -460,18 +464,18 @@ ul, ol {
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-input);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: all var(--transition-fast);
-  font-size: 1rem;
+  font-size: 1.1rem;
 }
 
 .icon-btn:hover {
@@ -525,18 +529,19 @@ ul, ol {
 
 .input-label {
   font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .ui-input {
   width: 100%;
   padding: var(--space-3) var(--space-4);
   background: var(--bg-input);
-  border: 1px solid var(--border-color);
+  border: 1.5px solid var(--border-color);
   border-radius: var(--radius-md);
   color: var(--text-primary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
+  font-weight: 600;
   outline: none;
   transition: border-color var(--transition-fast);
 }
@@ -580,11 +585,13 @@ ul, ol {
 
 /* Sidebar link hovers */
 [data-theme="light"] .sidebar-link:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: rgba(108, 43, 217, 0.08);
+  color: #090d16;
 }
 
 [data-theme="light"] .sidebar-link.active {
-  background: rgba(108, 43, 217, 0.1);
+  background: rgba(108, 43, 217, 0.14);
+  color: #4c1d95;
 }
 
 /* Table rows */

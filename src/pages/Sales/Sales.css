@@ -92,13 +92,14 @@
 
 .result-name {
   display: block;
-  font-weight: 600;
+  font-weight: 700;
   font-size: var(--fs-md);
 }
 
 .result-stock {
-  font-size: var(--fs-xs) !important;
-  color: var(--text-muted);
+  font-size: 0.85rem !important;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .result-price {
@@ -113,12 +114,13 @@
 }
 
 .cat-chip {
-  padding: 6px 16px;
+  padding: 7px 16px;
   background: rgba(255,255,255,0.05);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-full);
-  font-size: var(--fs-xs);
-  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -257,18 +259,18 @@
 
 .pos-item-name {
   display: block;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  margin-bottom: 2px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-bottom: 3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .pos-item-price {
-  font-size: var(--fs-xs);
-  color: #b91c1c; /* Crimson / Dark Red */
-  font-weight: 700;
+  font-size: 0.92rem;
+  color: #dc2626;
+  font-weight: 800;
 }
 
 [data-theme="light"] .pos-item-price {

@@ -210,7 +210,9 @@ export default function Reload() {
 
       if (paymentMethod === 'credit') {
         reloadRecord.debtorId = selectedDebtor.id;
+        reloadRecord.debtorNo = selectedDebtor.debtorNo ?? null;
         reloadRecord.debtorName = selectedDebtor.name;
+        reloadRecord.debtorPhone = selectedDebtor.phone || '';
 
         // Update Debtor Balance
         await safeCommit(updateDoc(doc(db, 'debtors', selectedDebtor.id), {
@@ -246,7 +248,9 @@ export default function Reload() {
       };
       if (paymentMethod === 'credit') {
         transactionData.debtorId = selectedDebtor.id;
+        transactionData.debtorNo = selectedDebtor.debtorNo ?? null;
         transactionData.debtorName = selectedDebtor.name;
+        transactionData.debtorPhone = selectedDebtor.phone || '';
         transactionData.creditAmount = numAmount;
       }
 

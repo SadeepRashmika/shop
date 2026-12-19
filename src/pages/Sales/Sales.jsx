@@ -60,7 +60,7 @@ export default function Sales() {
   });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('favorites');
   const [debtorSearch, setDebtorSearch] = useState('');
   const [favoriteItemIds, setFavoriteItemIds] = useState(() => {
     try {
@@ -1326,6 +1326,7 @@ export default function Sales() {
         creditAmount: isCreditMode ? creditAmount : 0,
         customerName: effectiveCustomerName,
         debtorId: (isCreditMode && finalDebtor) ? finalDebtor.id : null,
+        debtorNo: (isCreditMode && finalDebtor) ? (finalDebtor.debtorNo ?? null) : null,
         debtorName: (isCreditMode && finalDebtor) ? finalDebtor.name : null,
         debtorPhone: (isCreditMode && finalDebtor) ? (finalDebtor.phone || '') : null,
         cashierId: userData?.uid || 'unknown',
@@ -1376,6 +1377,7 @@ export default function Sales() {
 
           if (paymentMethod === 'credit' && finalDebtor) {
             reloadRecord.debtorId = finalDebtor.id;
+            reloadRecord.debtorNo = finalDebtor.debtorNo ?? null;
             reloadRecord.debtorName = finalDebtor.name;
           }
 
@@ -1462,6 +1464,7 @@ export default function Sales() {
         customerName: effectiveCustomerName,
         debtorName: paymentMethod === 'credit' ? finalDebtor?.name : null,
         debtorId: paymentMethod === 'credit' ? finalDebtor?.id : null,
+        debtorNo: paymentMethod === 'credit' ? (finalDebtor?.debtorNo ?? null) : null,
         date: getNow()
       };
 
@@ -1805,6 +1808,7 @@ export default function Sales() {
         creditAmount: isCreditMode ? newCreditAmount : 0,
         customerName: effectiveCustomerName,
         debtorId: (isCreditMode && finalDebtor) ? finalDebtor.id : null,
+        debtorNo: (isCreditMode && finalDebtor) ? (finalDebtor.debtorNo ?? null) : null,
         debtorName: (isCreditMode && finalDebtor) ? finalDebtor.name : null,
         debtorPhone: (isCreditMode && finalDebtor) ? (finalDebtor.phone || null) : null,
         editedAt: serverTimestamp()
@@ -1853,6 +1857,7 @@ export default function Sales() {
         cashierName: targetBill.cashierName || userData?.name || 'Cashier',
         customerName: effectiveCustomerName,
         debtorName: isCreditMode ? finalDebtor?.name : null,
+        debtorNo: isCreditMode ? (finalDebtor?.debtorNo ?? null) : null,
         date: getNow()
       };
 
@@ -2015,7 +2020,7 @@ export default function Sales() {
                   setSelectedCategory(selectedCategory === 'favorites' ? '' : 'favorites');
                 }}
               >
-                <FiStar style={{ color: '#f59e0b', fontSize: '14px' }} />
+                <FiStar style={{ color: selectedCategory === 'favorites' ? '#ffffff' : '#f59e0b', fontSize: '14px' }} />
                 <span>{t('sales.favorites')}</span>
                 <span className="fav-count-badge">
                   {favoriteCount}
@@ -2044,7 +2049,7 @@ export default function Sales() {
 
           <div className="items-grid mt-4">
             {gridDisplayItems.length > 0 ? (
-              gridDisplayItems.slice(0, 36).map(item => {
+              (selectedCategory === 'favorites' ? gridDisplayItems : gridDisplayItems.slice(0, 36)).map(item => {
                 const isFav = favoriteItemIds.includes(item.id) || item.isFavorite;
                 return (
                   <div key={item.id} className={`pos-item-card glass-card ${isFav ? 'favorite-active' : ''}`} onClick={() => addToCart(item)}>

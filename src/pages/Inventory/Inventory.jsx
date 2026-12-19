@@ -519,24 +519,24 @@ export default function Inventory() {
         <div>
           <h1 className="page-title gradient-text">{t('inventory.title')}</h1>
           <p className="page-subtitle">{t('inventory.subtitle')}</p>
-          <div className="inventory-summary-badges mt-2" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="inventory-summary-badges mt-3" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
             {/* Total Items Count Badge */}
             <div style={{
-              background: 'rgba(59, 130, 246, 0.1)', 
-              padding: '8px 14px', 
-              borderRadius: '8px', 
-              border: '1px solid rgba(59, 130, 246, 0.3)', 
+              background: 'rgba(59, 130, 246, 0.12)', 
+              padding: '9px 15px', 
+              borderRadius: '10px', 
+              border: '1.5px solid rgba(59, 130, 246, 0.35)', 
               display: 'inline-flex', 
               alignItems: 'center', 
               gap: '8px'
             }}>
-              <FiPackage style={{ color: '#3b82f6', fontSize: '18px' }} />
-              <span className="text-secondary" style={{ fontSize: '13px' }}>මුළු භාණ්ඩ ගණන (Total Items):</span>
-              <span style={{ color: '#3b82f6', fontWeight: 'bold', fontSize: '16px' }}>
+              <FiPackage style={{ color: '#2563eb', fontSize: '19px' }} />
+              <span className="text-secondary" style={{ fontSize: '14px', fontWeight: 700 }}>මුළු භාණ්ඩ ගණන (Total Items):</span>
+              <span style={{ color: '#2563eb', fontWeight: 900, fontSize: '17px' }}>
                 {items.length}
               </span>
               {search.trim() && (
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginLeft: '4px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginLeft: '4px' }}>
                   (පෙන්වන්නේ: {filteredItems.length})
                 </span>
               )}
@@ -545,17 +545,17 @@ export default function Inventory() {
             {/* Total Inventory Value Badge (for Owner) */}
             {isOwner && (
               <div style={{
-                background: 'rgba(139, 92, 246, 0.1)', 
-                padding: '8px 14px', 
-                borderRadius: '8px', 
-                border: '1px solid rgba(139, 92, 246, 0.3)', 
+                background: 'rgba(139, 92, 246, 0.12)', 
+                padding: '9px 15px', 
+                borderRadius: '10px', 
+                border: '1.5px solid rgba(139, 92, 246, 0.35)', 
                 display: 'inline-flex', 
                 alignItems: 'center', 
                 gap: '8px'
               }}>
-                <FiDollarSign style={{ color: '#8b5cf6', fontSize: '18px' }} />
-                <span className="text-secondary" style={{ fontSize: '13px' }}>Full Shop Inventory Value:</span>
-                <span className="text-primary font-bold" style={{ fontSize: '16px' }}>
+                <FiDollarSign style={{ color: '#7c3aed', fontSize: '19px' }} />
+                <span className="text-secondary" style={{ fontSize: '14px', fontWeight: 700 }}>Full Shop Inventory Value:</span>
+                <span className="text-primary font-bold" style={{ fontSize: '17px', fontWeight: 900 }}>
                   Rs. {items.reduce((acc, item) => acc + ((Number(item.stock) || 0) * (Number(item.sellPrice || item.price) || 0)), 0).toFixed(2)}
                 </span>
               </div>
@@ -588,12 +588,12 @@ export default function Inventory() {
           <table className="inventory-table">
             <thead>
               <tr>
-                <th style={{ width: '55px' }}>No.</th>
+                <th style={{ width: '65px' }}>No.</th>
                 <th>{t('inventory.table.item')} & වර්ගය</th>
-                <th style={{ minWidth: '140px' }}>මිල සහ ලාභය</th>
-                <th style={{ minWidth: '160px' }}>තොගය සහ මුළු අගය</th>
-                <th style={{ minWidth: '155px' }}>{t('inventory.table.barcode')}</th>
-                <th style={{ textAlign: 'center', width: '130px' }}>{t('inventory.table.actions')}</th>
+                <th style={{ minWidth: '155px' }}>මිල සහ ලාභය</th>
+                <th style={{ minWidth: '175px' }}>තොගය සහ මුළු අගය</th>
+                <th style={{ minWidth: '175px' }}>{t('inventory.table.barcode')}</th>
+                <th style={{ textAlign: 'center', width: '155px' }}>{t('inventory.table.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -603,19 +603,19 @@ export default function Inventory() {
                   
                   return (
                   <tr key={item.id}>
-                    <td className="font-bold text-secondary" style={{ fontSize: '15px' }}>#{item.itemNo || '-'}</td>
+                    <td className="font-bold" style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>#{item.itemNo || '-'}</td>
                     <td>
-                      <div className="item-name-cell" style={{ gap: '14px' }}>
+                      <div className="item-name-cell" style={{ gap: '18px' }}>
                         {item.imageUrl ? (
                           <img src={item.imageUrl} alt={item.name} className="item-thumbnail" />
                         ) : (
                           <div className="item-thumbnail-placeholder"><FiPackage /></div>
                         )}
                         <div style={{ minWidth: 0 }}>
-                          <span className="font-bold d-block" style={{ fontSize: '16px', color: 'var(--text-primary)', marginBottom: '4px', lineHeight: 1.25 }}>
+                          <span className="font-bold d-block" style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px', lineHeight: 1.3 }}>
                             {item.name}
                           </span>
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                             <span className={`type-badge ${item.itemType === 'weighed' ? 'weighed' : 'non-weighed'}`}>
                               {item.itemType === 'weighed' ? '⚖️ බර කිරන' : '📦 බර නොකිරන'}
                             </span>
@@ -627,64 +627,64 @@ export default function Inventory() {
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <span style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <span style={{ fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)' }}>
                           Rs. {Number(item.sellPrice || item.price || 0).toFixed(2)}
                         </span>
-                        <span className="text-success" style={{ fontSize: '13.5px', fontWeight: 700 }}>
+                        <span className="text-success" style={{ fontSize: '14px', fontWeight: 800 }}>
                           ලාභය: +Rs. {profit.toFixed(2)}
                         </span>
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div>
-                          <span className={`stock-badge ${item.stock <= 5 ? 'low-stock' : 'in-stock'}`} style={{ fontSize: '13px' }}>
+                          <span className={`stock-badge ${item.stock <= 5 ? 'low-stock' : 'in-stock'}`} style={{ fontSize: '13.5px', fontWeight: 800 }}>
                             {typeof item.stock === 'number' || !isNaN(Number(item.stock)) 
                               ? (Number(item.stock) % 1 === 0 ? Number(item.stock) : Number(item.stock).toFixed(2)) 
                               : (item.stock || 0)} {item.itemType === 'weighed' ? 'kg' : t('inventory.table.inStock')}
                           </span>
                         </div>
-                        <span className="font-bold text-primary" style={{ fontSize: '14.5px' }}>
+                        <span className="font-bold text-primary" style={{ fontSize: '14.5px', fontWeight: 800 }}>
                           අගය: Rs. {Number((item.stock || 0) * (item.sellPrice || item.price || 0)).toFixed(2)}
                         </span>
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                        <span className="barcode-text" style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text-primary)' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <span className="barcode-text" style={{ fontWeight: 800, fontSize: '14.5px', color: 'var(--text-primary)' }}>
                           {item.barcode || `ITM${item.itemNo || ''}`}
                         </span>
-                        <div style={{ display: 'flex', gap: '5px' }}>
+                        <div style={{ display: 'flex', gap: '8px' }}>
                           <button 
                             type="button" 
+                            className="inv-barcode-btn print"
                             onClick={() => printBarcodeLabel(item)} 
                             title="Print Barcode Label / Sticker"
-                            style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '6px', padding: '3px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 700 }}
                           >
-                            <FiPrinter size={13} /> Print
+                            <FiPrinter size={14} /> Print
                           </button>
                           <button 
                             type="button" 
+                            className="inv-barcode-btn png"
                             onClick={() => downloadBarcode(item.barcode || `ITM${item.itemNo || ''}`, item.name)} 
                             title="Download Barcode PNG Image"
-                            style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', border: '1px solid rgba(59, 130, 246, 0.35)', borderRadius: '6px', padding: '3px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 700 }}
                           >
-                            <FiDownload size={13} /> PNG
+                            <FiDownload size={14} /> PNG
                           </button>
                         </div>
                       </div>
                     </td>
                     <td>
-                      <div className="action-buttons" style={{ justifyContent: 'center', gap: '6px' }}>
-                        <button className="icon-btn edit-btn" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#3b82f6', borderColor: 'rgba(59, 130, 246, 0.25)', padding: '7px 9px', borderRadius: '8px' }} onClick={() => handleOpenStockUpdate(item)} title="Update Stock">
-                          <FiRefreshCw size={15} />
+                      <div className="action-buttons" style={{ justifyContent: 'center', gap: '8px' }}>
+                        <button className="icon-btn edit-btn inv-stock-btn" onClick={() => handleOpenStockUpdate(item)} title="Update Stock">
+                          <FiRefreshCw size={16} />
                         </button>
-                        <button className="icon-btn edit-btn" style={{ padding: '7px 9px', borderRadius: '8px' }} onClick={() => handleOpenEdit(item)} title={t('common.edit')}>
-                          <FiEdit2 size={15} />
+                        <button className="icon-btn edit-btn" onClick={() => handleOpenEdit(item)} title={t('common.edit')}>
+                          <FiEdit2 size={16} />
                         </button>
-                        <button className="icon-btn delete-btn" style={{ padding: '7px 9px', borderRadius: '8px' }} onClick={() => handleDelete(item.id)} title={t('common.delete')}>
-                          <FiTrash2 size={15} />
+                        <button className="icon-btn delete-btn" onClick={() => handleDelete(item.id)} title={t('common.delete')}>
+                          <FiTrash2 size={16} />
                         </button>
                       </div>
                     </td>

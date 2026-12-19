@@ -452,25 +452,63 @@ export default function Dashboard() {
     }
   }, [isOwner, isCashier]);
 
+  // Lookup helper so existing transactions without stored debtorNo/phone still show them
+  const fetchDebtorLookup = async () => {
+    const byId = {};
+    const byName = {};
+    try {
+      const snap = await getDocs(collection(db, 'debtors'));
+      snap.forEach(docSnap => {
+        const data = { id: docSnap.id, ...docSnap.data() };
+        byId[docSnap.id] = data;
+        if (data.name) {
+          byName[data.name.trim().toLowerCase()] = data;
+        }
+      });
+    } catch (err) {
+      console.warn("Could not fetch debtors for lookup:", err);
+    }
+    return { byId, byName };
+  };
+
+  const enrichWithDebtor = (bill, debtorLookup) => {
+    const nameKey = (bill.debtorName || '').trim().toLowerCase();
+    const matchedDebtor =
+      (bill.debtorId && debtorLookup.byId[bill.debtorId]) ||
+      (nameKey && debtorLookup.byName[nameKey]) ||
+      null;
+    return {
+      ...bill,
+      debtorNo: bill.debtorNo ?? matchedDebtor?.debtorNo ?? null,
+      debtorPhone: bill.debtorPhone || matchedDebtor?.phone || ''
+    };
+  };
+
   // Fetch all credit transactions for Date / Month filtering & settlement tracker
   const fetchAllCreditBills = async () => {
     setCreditBillsLoading(true);
     try {
       let docs = [];
-      try {
-        const qCredit = query(
-          collection(db, 'transactions'),
-          where('paymentMethod', '==', 'credit')
-        );
-        const snap = await getDocs(qCredit);
-        docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      } catch (qErr) {
-        console.warn("Targeted credit query failed, scanning transactions as fallback:", qErr);
-        const snap = await getDocs(collection(db, 'transactions'));
-        docs = snap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
-          .filter(d => (d.paymentMethod || '').toLowerCase() === 'credit' || Number(d.creditAmount || 0) > 0);
-      }
+      const [debtorLookup, txnDocs] = await Promise.all([
+        fetchDebtorLookup(),
+        (async () => {
+          try {
+            const qCredit = query(
+              collection(db, 'transactions'),
+              where('paymentMethod', '==', 'credit')
+            );
+            const snap = await getDocs(qCredit);
+            return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          } catch (qErr) {
+            console.warn("Targeted credit query failed, scanning transactions as fallback:", qErr);
+            const snap = await getDocs(collection(db, 'transactions'));
+            return snap.docs
+              .map(d => ({ id: d.id, ...d.data() }))
+              .filter(d => (d.paymentMethod || '').toLowerCase() === 'credit' || Number(d.creditAmount || 0) > 0);
+          }
+        })()
+      ]);
+      docs = txnDocs;
 
       const list = docs
         .map(d => {
@@ -482,12 +520,12 @@ export default function Dashboard() {
           } else if (total > upfront && (d.paymentMethod || '').toLowerCase() === 'credit') {
             credAmt = Math.max(0, total - upfront);
           }
-          return {
+          return enrichWithDebtor({
             ...d,
             effectiveCredit: credAmt,
             effectivePaid: upfront,
             isSettled: Boolean(d.creditSettled) || credAmt <= 0
-          };
+          }, debtorLookup);
         })
         .filter(d => d.effectiveCredit > 0);
 
@@ -549,7 +587,8 @@ export default function Dashboard() {
             billId: bill.id,
             billNumber: bill.billNumber || null,
             cashierName: userData?.name || 'Cashier',
-            createdAt: serverTimestamp()
+            createdAt: serverTimestamp(),
+            date: new Date()
           });
         } catch (debErr) {
           console.warn("Could not sync debtor balance:", debErr);
@@ -588,6 +627,14 @@ export default function Dashboard() {
           await updateDoc(doc(db, 'debtors', bill.debtorId), {
             totalOwed: increment(credAmt)
           });
+          // Also remove the settlement payment record created for this bill
+          const qPay = query(collection(db, 'debtor_payments'), where('billId', '==', bill.id));
+          const paySnap = await getDocs(qPay);
+          for (const pDoc of paySnap.docs) {
+            if (pDoc.data().type === 'payment') {
+              await deleteDoc(doc(db, 'debtor_payments', pDoc.id));
+            }
+          }
         } catch (debErr) {
           console.warn("Could not revert debtor balance:", debErr);
         }
@@ -607,20 +654,24 @@ export default function Dashboard() {
   const fetchAllSalesBills = async () => {
     setSalesBillsLoading(true);
     try {
-      let docs = [];
-      try {
-        const qSales = query(
-          collection(db, 'transactions'),
-          orderBy('timestamp', 'desc'),
-          limit(1500)
-        );
-        const snap = await getDocs(qSales);
-        docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      } catch (qErr) {
-        console.warn("Targeted sales query failed, scanning transactions as fallback:", qErr);
-        const snap = await getDocs(collection(db, 'transactions'));
-        docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      }
+      const [debtorLookup, docs] = await Promise.all([
+        fetchDebtorLookup(),
+        (async () => {
+          try {
+            const qSales = query(
+              collection(db, 'transactions'),
+              orderBy('timestamp', 'desc'),
+              limit(1500)
+            );
+            const snap = await getDocs(qSales);
+            return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          } catch (qErr) {
+            console.warn("Targeted sales query failed, scanning transactions as fallback:", qErr);
+            const snap = await getDocs(collection(db, 'transactions'));
+            return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          }
+        })()
+      ]);
 
       const list = docs.map(d => {
         const total = Number(d.total || 0);
@@ -628,11 +679,11 @@ export default function Dashboard() {
         const credAmt = d.creditAmount !== undefined && d.creditAmount !== null
           ? Number(d.creditAmount)
           : Math.max(0, total - upfront);
-        return {
+        return enrichWithDebtor({
           ...d,
           effectiveCredit: credAmt,
           effectivePaid: upfront
-        };
+        }, debtorLookup);
       });
 
       list.sort((a, b) => {
@@ -1263,14 +1314,17 @@ export default function Dashboard() {
 
             // Filter by Search Input
             const q = creditBillSearch.toLowerCase().trim();
+            const cleanDebtorQ = q.replace(/^(no\.?|#)\s*/i, '').trim();
             const displayedBills = statusFiltered.filter(b => {
               if (!q) return true;
               const billNoStr = b.billNumber ? String(b.billNumber) : '';
               const customerStr = (b.debtorName || '').toLowerCase();
               const phoneStr = (b.debtorPhone || '').toLowerCase();
+              const debtorNoStr = b.debtorNo !== null && b.debtorNo !== undefined ? String(b.debtorNo).toLowerCase() : '';
               return billNoStr.includes(q.replace('#', '')) ||
                 customerStr.includes(q) ||
-                phoneStr.includes(q);
+                phoneStr.includes(q) ||
+                (cleanDebtorQ && (debtorNoStr === cleanDebtorQ || debtorNoStr.includes(cleanDebtorQ)));
             });
 
             return (
@@ -1346,7 +1400,7 @@ export default function Dashboard() {
                   <FiSearch style={{ color: 'var(--text-secondary)', fontSize: '18px' }} />
                   <input
                     type="text"
-                    placeholder="බිල් අංකය (#), ණයගැතියාගේ නම හෝ දුරකථන අංකය සොයන්න..."
+                    placeholder="බිල් අංකය (#), ණයගැතියාගේ No / නම හෝ දුරකථන අංකය සොයන්න..."
                     value={creditBillSearch}
                     onChange={(e) => setCreditBillSearch(e.target.value)}
                     style={{
@@ -1426,10 +1480,24 @@ export default function Dashboard() {
                               </span>
                             </div>
 
-                            <div style={{ fontSize: '14.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '3px' }}>
-                              👤 {bill.debtorName || 'වෙනත් ණය'}
+                            <div style={{ fontSize: '14.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span>👤</span>
+                              {bill.debtorNo !== null && bill.debtorNo !== undefined && bill.debtorNo !== '' && (
+                                <span style={{
+                                  background: 'rgba(139, 92, 246, 0.14)',
+                                  color: '#7c3aed',
+                                  border: '1px solid rgba(139, 92, 246, 0.28)',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  padding: '1px 7px',
+                                  borderRadius: '6px'
+                                }}>
+                                  No. {bill.debtorNo}
+                                </span>
+                              )}
+                              <span>{bill.debtorName || 'වෙනත් ණය'}</span>
                               {bill.debtorPhone && (
-                                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500, marginLeft: '6px' }}>
+                                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>
                                   ({bill.debtorPhone})
                                 </span>
                               )}
@@ -1706,6 +1774,7 @@ export default function Dashboard() {
 
             // Filter by Search Query
             const q = salesBillSearch.toLowerCase().trim();
+            const cleanDebtorQ = q.replace(/^(no\.?|#)\s*/i, '').trim();
             const displayedBills = paymentFiltered.filter(b => {
               if (!q) return true;
               const billNoStr = b.billNumber ? String(b.billNumber) : '';
@@ -1713,11 +1782,13 @@ export default function Dashboard() {
               const phoneStr = (b.debtorPhone || b.customerPhone || '').toLowerCase();
               const cashierStr = (b.cashierName || '').toLowerCase();
               const payMethodStr = (b.paymentMethod || '').toLowerCase();
+              const debtorNoStr = b.debtorNo !== null && b.debtorNo !== undefined ? String(b.debtorNo).toLowerCase() : '';
               return billNoStr.includes(q.replace('#', '')) ||
                 customerStr.includes(q) ||
                 phoneStr.includes(q) ||
                 cashierStr.includes(q) ||
-                payMethodStr.includes(q);
+                payMethodStr.includes(q) ||
+                (cleanDebtorQ && (debtorNoStr === cleanDebtorQ || debtorNoStr.includes(cleanDebtorQ)));
             });
 
             return (
@@ -1904,10 +1975,24 @@ export default function Dashboard() {
                             </div>
 
                             {(bill.debtorName || bill.customerName) && (
-                              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '2px' }}>
-                                👤 {bill.debtorName || bill.customerName}
+                              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span>👤</span>
+                                {bill.debtorNo !== null && bill.debtorNo !== undefined && bill.debtorNo !== '' && (
+                                  <span style={{
+                                    background: 'rgba(139, 92, 246, 0.14)',
+                                    color: '#7c3aed',
+                                    border: '1px solid rgba(139, 92, 246, 0.28)',
+                                    fontSize: '11.5px',
+                                    fontWeight: 800,
+                                    padding: '1px 6px',
+                                    borderRadius: '6px'
+                                  }}>
+                                    No. {bill.debtorNo}
+                                  </span>
+                                )}
+                                <span>{bill.debtorName || bill.customerName}</span>
                                 {(bill.debtorPhone || bill.customerPhone) && (
-                                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500, marginLeft: '6px' }}>
+                                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>
                                     ({bill.debtorPhone || bill.customerPhone})
                                   </span>
                                 )}

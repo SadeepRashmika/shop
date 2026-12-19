@@ -81,13 +81,19 @@ export default function BillModal({ isOpen, onClose, billData, onEdit }) {
           {(billData.customerName || billData.debtorName) && (
             <div className="receipt-meta-row">
               <span>👤 පාරිභෝගිකයා (Customer):</span>
-              <strong>{billData.customerName || billData.debtorName}</strong>
+              <strong>
+                {billData.debtorNo !== null && billData.debtorNo !== undefined && billData.debtorNo !== '' ? `No. ${billData.debtorNo} - ` : ''}
+                {billData.customerName || billData.debtorName}
+              </strong>
             </div>
           )}
           {billData.debtorName && billData.customerName && billData.debtorName !== billData.customerName && (
             <div className="receipt-meta-row">
               <span>👤 ණයගැතියා (Debtor):</span>
-              <strong>{billData.debtorName}</strong>
+              <strong>
+                {billData.debtorNo !== null && billData.debtorNo !== undefined && billData.debtorNo !== '' ? `No. ${billData.debtorNo} - ` : ''}
+                {billData.debtorName}
+              </strong>
             </div>
           )}
         </div>

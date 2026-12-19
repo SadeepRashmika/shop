@@ -93,6 +93,15 @@ export default function Debtors() {
     }
   };
 
+  const getTimestampMs = (ts) => {
+    if (!ts) return 0;
+    if (ts.seconds) return ts.seconds * 1000;
+    if (ts.toDate) return ts.toDate().getTime();
+    if (typeof ts === 'number') return ts;
+    const parsed = new Date(ts).getTime();
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
   const checkOverdueDebtors = useCallback(async (debtorsList) => {
     try {
       const activeDebtors = debtorsList.filter(d => (Number(d.totalOwed) || 0) > 0);
@@ -103,9 +112,11 @@ export default function Debtors() {
 
       // Fetch payment and loan records
       let payDocs = [];
+      let payFetchOk = false;
       try {
         const paySnapshot = await getDocs(collection(db, 'debtor_payments'));
         payDocs = paySnapshot.docs;
+        payFetchOk = true;
       } catch (e) {
         console.error('Error fetching debtor payments:', e);
       }
@@ -120,75 +131,111 @@ export default function Debtors() {
         txnDocs = txnSnapshot.docs;
       }
 
-      const getTimestampMs = (ts) => {
-        if (!ts) return 0;
-        if (ts.seconds) return ts.seconds * 1000;
-        if (ts.toDate) return ts.toDate().getTime();
-        if (typeof ts === 'number') return ts;
-        return new Date(ts).getTime();
-      };
+      let reloadDocs = [];
+      try {
+        const qReload = query(collection(db, 'reloads'), where('paymentMethod', '==', 'credit'));
+        const reloadSnapshot = await getDocs(qReload);
+        reloadDocs = reloadSnapshot.docs;
+      } catch (e) {
+        try {
+          const reloadSnapshot = await getDocs(collection(db, 'reloads'));
+          reloadDocs = reloadSnapshot.docs;
+        } catch (err2) {
+          console.warn('Could not fetch reloads for overdue check:', err2);
+        }
+      }
 
-      // Build map of debtorId & debtorName -> last payment timestamp (ms)
-      const lastPaymentMap = {};
-      // Build map of debtorId & debtorName -> last credit activity timestamp (ms)
-      const lastActivityMap = {};
+      // Per-debtor payment & credit event lists (keyed by debtorId; fallback by name when debtorId is missing)
+      const paymentsById = {};
+      const paymentsByName = {};
+      const creditsById = {};
+      const creditsByName = {};
+      const txnBillNumbersByDebtor = {};
+
+      const pushTo = (map, key, item) => {
+        if (!key) return;
+        if (!map[key]) map[key] = [];
+        map[key].push(item);
+      };
 
       payDocs.forEach(docSnap => {
         const d = docSnap.data();
         const debtorId = d.debtorId;
         const debtorName = (d.debtorName || '').trim().toLowerCase();
         const tsMs = getTimestampMs(d.timestamp || d.date || d.createdAt || d.paymentDate);
-        if (!tsMs) return;
+        const amount = Math.floor(Number(d.amount || d.total || 0));
 
         if (d.type === 'payment') {
-          if (debtorId && tsMs > (lastPaymentMap[debtorId] || 0)) {
-            lastPaymentMap[debtorId] = tsMs;
-          }
-          if (debtorName && tsMs > (lastPaymentMap[debtorName] || 0)) {
-            lastPaymentMap[debtorName] = tsMs;
-          }
+          if (!tsMs) return;
+          if (debtorId) pushTo(paymentsById, debtorId, { tsMs, amount });
+          else if (debtorName) pushTo(paymentsByName, debtorName, { tsMs, amount });
         } else if (d.type === 'loan' || d.type === 'opening') {
-          if (debtorId && tsMs > (lastActivityMap[debtorId] || 0)) {
-            lastActivityMap[debtorId] = tsMs;
-          }
-          if (debtorName && tsMs > (lastActivityMap[debtorName] || 0)) {
-            lastActivityMap[debtorName] = tsMs;
-          }
+          if (!tsMs) return;
+          if (debtorId) pushTo(creditsById, debtorId, { tsMs, amount });
+          else if (debtorName) pushTo(creditsByName, debtorName, { tsMs, amount });
         }
       });
 
-      // Also check credit transactions for last activity
+      // Also check credit transactions for credit events
       txnDocs.forEach(docSnap => {
         const d = docSnap.data();
         if (d.paymentMethod !== 'credit') return;
         const debtorId = d.debtorId;
         const debtorName = (d.debtorName || '').trim().toLowerCase();
         const tsMs = getTimestampMs(d.timestamp || d.date || d.createdAt);
-        if (!tsMs) return;
+        const amount = getTransactionCreditAmount(d);
 
-        if (debtorId && tsMs > (lastActivityMap[debtorId] || 0)) {
-          lastActivityMap[debtorId] = tsMs;
+        if (d.billNumber) {
+          const bKey = debtorId || debtorName;
+          if (bKey) {
+            if (!txnBillNumbersByDebtor[bKey]) txnBillNumbersByDebtor[bKey] = new Set();
+            txnBillNumbersByDebtor[bKey].add(d.billNumber);
+          }
         }
-        if (debtorName && tsMs > (lastActivityMap[debtorName] || 0)) {
-          lastActivityMap[debtorName] = tsMs;
-        }
+
+        if (!tsMs) return;
+        if (debtorId) pushTo(creditsById, debtorId, { tsMs, amount });
+        else if (debtorName) pushTo(creditsByName, debtorName, { tsMs, amount });
+      });
+
+      // Include standalone credit reloads (not already represented in transactions)
+      reloadDocs.forEach(docSnap => {
+        const d = docSnap.data();
+        if (d.paymentMethod !== 'credit') return;
+        const debtorId = d.debtorId;
+        const debtorName = (d.debtorName || '').trim().toLowerCase();
+        const bKey = debtorId || debtorName;
+        if (d.billNumber && bKey && txnBillNumbersByDebtor[bKey]?.has(d.billNumber)) return;
+
+        const tsMs = getTimestampMs(d.timestamp || d.date || d.createdAt);
+        if (!tsMs) return;
+        const amount = getTransactionCreditAmount(d);
+        if (debtorId) pushTo(creditsById, debtorId, { tsMs, amount });
+        else if (debtorName) pushTo(creditsByName, debtorName, { tsMs, amount });
       });
 
       const now = Date.now();
-      const thresholdMs = OVERDUE_DAYS * 24 * 60 * 60 * 1000;
 
       const overdue = activeDebtors.map(debtor => {
         const debtorNameClean = (debtor.name || '').trim().toLowerCase();
-        const lastPay = Math.max(
-          lastPaymentMap[debtor.id] || 0,
-          debtorNameClean ? (lastPaymentMap[debtorNameClean] || 0) : 0,
-          getTimestampMs(debtor.lastPaymentDate) || 0
-        );
-        const lastAct = Math.max(
-          lastActivityMap[debtor.id] || 0,
-          debtorNameClean ? (lastActivityMap[debtorNameClean] || 0) : 0,
-          getTimestampMs(debtor.lastCreditDate) || 0
-        );
+        const payments = [
+          ...(paymentsById[debtor.id] || []),
+          ...(debtorNameClean ? (paymentsByName[debtorNameClean] || []) : [])
+        ];
+        const credits = [
+          ...(creditsById[debtor.id] || []),
+          ...(debtorNameClean ? (creditsByName[debtorNameClean] || []) : [])
+        ];
+
+        // Use debtor_payments as the authoritative source of truth when fetched so deleted payments don't linger
+        const maxPaymentFromRecords = payments.reduce((max, p) => (p.tsMs > max ? p.tsMs : max), 0);
+        const lastPay = payFetchOk
+          ? maxPaymentFromRecords
+          : Math.max(maxPaymentFromRecords, getTimestampMs(debtor.lastPaymentDate) || 0);
+
+        const maxCreditFromRecords = credits.reduce((max, c) => (c.tsMs > max ? c.tsMs : max), 0);
+        const lastAct = Math.max(maxCreditFromRecords, getTimestampMs(debtor.lastCreditDate) || 0);
+
         const createdMs = getTimestampMs(debtor.createdAt) || 0;
 
         // If debtor has a timestamp encoded in their docId (e.g. debtor_1731789...)
@@ -199,21 +246,50 @@ export default function Debtors() {
         }
         const effectiveCreatedMs = createdMs > 0 ? createdMs : idCreatedMs;
 
+        const totalPayments = payments.reduce((sum, p) => sum + p.amount, 0);
+        const totalRecordedCredits = credits.reduce((sum, c) => sum + c.amount, 0);
+        const currentOwed = Number(debtor.totalOwed) || 0;
+
+        // Account for any unrecorded legacy/opening debt
+        if (currentOwed + totalPayments > totalRecordedCredits + 1) {
+          credits.push({
+            tsMs: effectiveCreatedMs,
+            amount: (currentOwed + totalPayments) - totalRecordedCredits
+          });
+        }
+
+        // FIFO: find the earliest credit that has NOT yet been paid off
+        credits.sort((a, b) => a.tsMs - b.tsMs);
+        let remainingPay = totalPayments;
+        let oldestUnpaidCreditMs = -1;
+        for (const c of credits) {
+          if (remainingPay >= c.amount) {
+            remainingPay -= c.amount;
+          } else {
+            oldestUnpaidCreditMs = c.tsMs;
+            break;
+          }
+        }
+
         // Determine reference date:
-        // 1. If debtor has made a payment:
-        //    - If they took NEW credit AFTER the payment (lastAct > lastPay), the debt was renewed on lastAct.
-        //    - Otherwise, count from last payment date (lastPay).
-        // 2. If debtor has never made a payment (lastPay === 0):
-        //    - Count from when they incurred credit (lastAct), or when account was created (effectiveCreatedMs).
+        // - If debtor made a payment:
+        //   - Only reset to oldestUnpaidCreditMs if ALL prior debt was cleared and current debt started AFTER lastPay.
+        //   - Otherwise keep lastPay (new credit does NOT forgive or reset overdue timer on older unpaid debt!).
+        // - If debtor never made a payment (lastPay === 0):
+        //   - Count from oldest unpaid credit (or account creation date).
         let referenceDate = 0;
         if (lastPay > 0) {
-          referenceDate = lastAct > lastPay ? lastAct : lastPay;
-        } else if (lastAct > 0) {
-          referenceDate = lastAct;
+          if (oldestUnpaidCreditMs > 0 && oldestUnpaidCreditMs > lastPay) {
+            referenceDate = oldestUnpaidCreditMs;
+          } else {
+            referenceDate = lastPay;
+          }
+        } else if (oldestUnpaidCreditMs >= 0) {
+          referenceDate = oldestUnpaidCreditMs;
         } else {
           referenceDate = effectiveCreatedMs;
         }
-        
+
         if (referenceDate === 0) {
           // No date info at all (legacy debtor without timestamps), consider overdue
           return { ...debtor, daysSincePayment: 999, lastPaymentDate: null, lastActivityDate: lastAct > 0 ? new Date(lastAct) : null };
@@ -287,26 +363,35 @@ export default function Debtors() {
     setActionLoading(true);
     setModalError('');
     try {
-      // 1. Save payment/loan record
+      const nowDate = new Date();
+      const amtNum = Number(paymentAmount);
+      // 1. Save payment/loan record (include client `date` fallback in case serverTimestamp is pending offline)
       const paymentRef = doc(collection(db, 'debtor_payments'));
       await safeCommit(setDoc(paymentRef, {
         debtorId: paymentDebtor.id,
         debtorName: paymentDebtor.name,
-        amount: Number(paymentAmount),
+        amount: amtNum,
         note: paymentNote.trim() || (transactionType === 'payment' ? 'ණය ගෙවීම (Debt Payment)' : 'අතින් එකතු කළ ණය (Manual Loan)'),
         cashierId: userData?.uid || 'unknown',
         cashierName: userData?.name || 'Unknown',
         timestamp: serverTimestamp(),
+        date: nowDate,
         type: transactionType
       }));
       
       // 2. Reduce or Increase debtor total Owed
-      const amountChange = transactionType === 'payment' ? -Number(paymentAmount) : Number(paymentAmount);
+      const amountChange = transactionType === 'payment' ? -amtNum : amtNum;
       await safeCommit(updateDoc(doc(db, 'debtors', paymentDebtor.id), {
         totalOwed: increment(amountChange),
         ...(transactionType === 'payment' ? { lastPaymentDate: serverTimestamp() } : { lastCreditDate: serverTimestamp() }),
         updatedAt: serverTimestamp()
       }));
+
+      setDebtors(prev => prev.map(d => d.id === paymentDebtor.id ? {
+        ...d,
+        totalOwed: Math.max(0, (Number(d.totalOwed) || 0) + amountChange),
+        ...(transactionType === 'payment' ? { lastPaymentDate: nowDate } : { lastCreditDate: nowDate })
+      } : d));
 
       setIsPaymentModalOpen(false);
       setPaymentNote('');
@@ -379,8 +464,8 @@ export default function Debtors() {
        };
 
        const rawHistory = [...loans, ...payments, ...standaloneReloads].sort((a,b) => {
-         const tA = getTimestampMs(a.timestamp || a.date);
-         const tB = getTimestampMs(b.timestamp || b.date);
+         const tA = getTimestampMs(a.timestamp || a.date || a.createdAt || a.paymentDate);
+         const tB = getTimestampMs(b.timestamp || b.date || b.createdAt || b.paymentDate);
          return tB - tA;
        });
 
@@ -545,30 +630,50 @@ export default function Debtors() {
         await safeCommit(deleteDoc(doc(db, 'debtor_payments', item.id)));
       }
 
-      // 2. Compute new history and recalculate exact total
+      // 2. Compute new history and recalculate exact total & last dates
       const updatedHistory = ledgerHistory.filter(h => h.id !== item.id);
       let newTotal = 0;
+      let latestPaymentMs = 0;
+      let latestCreditMs = 0;
       for (const h of updatedHistory) {
         const a = getTransactionCreditAmount(h);
+        const ms = getTimestampMs(h.timestamp || h.date || h.createdAt || h.paymentDate);
         if (h.type === 'payment') {
           newTotal -= a;
+          if (ms > latestPaymentMs) latestPaymentMs = ms;
         } else {
           newTotal += a;
+          if (ms > latestCreditMs) latestCreditMs = ms;
         }
       }
       newTotal = Math.max(0, newTotal);
 
+      const updatedLastPaymentDate = latestPaymentMs > 0 ? new Date(latestPaymentMs) : null;
+      const updatedLastCreditDate = latestCreditMs > 0 ? new Date(latestCreditMs) : null;
+
       if (ledgerDebtor?.id) {
         await safeCommit(updateDoc(doc(db, 'debtors', ledgerDebtor.id), {
           totalOwed: newTotal,
+          lastPaymentDate: updatedLastPaymentDate,
+          lastCreditDate: updatedLastCreditDate,
           updatedAt: serverTimestamp()
         }));
       }
 
       // 3. Update local state
       setLedgerHistory(updatedHistory);
-      setLedgerDebtor(prev => prev ? { ...prev, totalOwed: newTotal } : null);
-      setDebtors(prev => prev.map(d => d.id === ledgerDebtor?.id ? { ...d, totalOwed: newTotal } : d));
+      setLedgerDebtor(prev => prev ? {
+        ...prev,
+        totalOwed: newTotal,
+        lastPaymentDate: updatedLastPaymentDate,
+        lastCreditDate: updatedLastCreditDate
+      } : null);
+      setDebtors(prev => prev.map(d => d.id === ledgerDebtor?.id ? {
+        ...d,
+        totalOwed: newTotal,
+        lastPaymentDate: updatedLastPaymentDate,
+        lastCreditDate: updatedLastCreditDate
+      } : d));
 
       setIsDeleteModalOpen(false);
       setItemToDelete(null);
