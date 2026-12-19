@@ -12,10 +12,11 @@ import BillModal from '../../components/common/BillModal';
 import { 
   FiPlus, FiSearch, FiEdit2, FiTrash2, FiUser, FiPhone, FiCreditCard, 
   FiDownload, FiDollarSign, FiList, FiUsers, FiAlertTriangle, FiX, FiClock,
-  FiArrowUpRight, FiArrowDownLeft, FiShoppingBag, FiSmartphone, FiCheckCircle, FiFileText, FiEye
+  FiArrowUpRight, FiArrowDownLeft, FiShoppingBag, FiSmartphone, FiCheckCircle, FiFileText, FiEye, FiShield
 } from 'react-icons/fi';
 import JsBarcode from 'jsbarcode';
 import * as XLSX from 'xlsx';
+import { computeDebtorRiskProfiles } from '../../services/aiForecastService';
 import './Debtors.css';
 
 export default function Debtors() {
@@ -72,9 +73,10 @@ export default function Debtors() {
     isEdit: false
   });
 
-  // Overdue debtors alert state
+  // Overdue debtors alert state & AI Risk profiles
   const [overdueDebtors, setOverdueDebtors] = useState([]);
   const [overdueAlertDismissed, setOverdueAlertDismissed] = useState(false);
+  const [debtorRiskMap, setDebtorRiskMap] = useState({});
   const OVERDUE_DAYS = 30;
 
   const fetchDebtors = async () => {
@@ -105,10 +107,6 @@ export default function Debtors() {
   const checkOverdueDebtors = useCallback(async (debtorsList) => {
     try {
       const activeDebtors = debtorsList.filter(d => (Number(d.totalOwed) || 0) > 0);
-      if (activeDebtors.length === 0) {
-        setOverdueDebtors([]);
-        return;
-      }
 
       // Fetch payment and loan records
       let payDocs = [];
@@ -143,6 +141,22 @@ export default function Debtors() {
         } catch (err2) {
           console.warn('Could not fetch reloads for overdue check:', err2);
         }
+      }
+
+      // Compute AI Risk Score profiles for all debtors using the fetched history
+      const riskProfiles = computeDebtorRiskProfiles(
+        debtorsList,
+        payDocs,
+        txnDocs,
+        reloadDocs,
+        new Date(),
+        { payFetchOk }
+      );
+      setDebtorRiskMap(riskProfiles);
+
+      if (activeDebtors.length === 0) {
+        setOverdueDebtors([]);
+        return;
       }
 
       // Per-debtor payment & credit event lists (keyed by debtorId; fallback by name when debtorId is missing)
@@ -1077,6 +1091,9 @@ export default function Debtors() {
 
   const totalDebt = debtors.reduce((acc, d) => acc + (Number(d.totalOwed) || 0), 0);
   const activeDebtorsCount = debtors.filter(d => (Number(d.totalOwed) || 0) > 0).length;
+  const lowRiskCount = debtors.filter(d => debtorRiskMap[d.id]?.riskLevel === 'low').length;
+  const mediumRiskCount = debtors.filter(d => debtorRiskMap[d.id]?.riskLevel === 'medium').length;
+  const highRiskCount = debtors.filter(d => debtorRiskMap[d.id]?.riskLevel === 'high').length;
 
   const filteredDebtors = debtors.filter(d => {
     const s = search.toLowerCase().trim();
@@ -1092,13 +1109,22 @@ export default function Debtors() {
     const owed = Number(d.totalOwed) || 0;
     if (filterType === 'with_debt') return owed > 0;
     if (filterType === 'no_debt') return owed <= 0;
+    if (filterType === 'low_risk') return debtorRiskMap[d.id]?.riskLevel === 'low';
+    if (filterType === 'medium_risk') return debtorRiskMap[d.id]?.riskLevel === 'medium';
+    if (filterType === 'high_risk') return debtorRiskMap[d.id]?.riskLevel === 'high';
     return true;
   }).sort((a, b) => {
     const owedA = Number(a.totalOwed) || 0;
     const owedB = Number(b.totalOwed) || 0;
     const noA = Number(a.debtorNo) || 0;
     const noB = Number(b.debtorNo) || 0;
+    const riskA = debtorRiskMap[a.id]?.riskScore ?? -1;
+    const riskB = debtorRiskMap[b.id]?.riskScore ?? -1;
 
+    if (sortBy === 'risk_desc') {
+      if (riskB !== riskA) return riskB - riskA;
+      return owedB - owedA;
+    }
     if (sortBy === 'debt_desc') {
       if (owedB !== owedA) return owedB - owedA; // Highest debt first
       return noA - noB;
@@ -1226,51 +1252,82 @@ export default function Debtors() {
 
       </div>
 
-      <div className="debtors-toolbar glass-card" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div className="search-box" style={{ flex: '1 1 250px', minWidth: '220px' }}>
-          <FiSearch className="search-icon" />
-          <input 
-            type="text" 
-            placeholder="Search name, phone or No..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="search-input"
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* Quick Filter Buttons */}
-          <div className="debtors-filter-group">
-            <button
-              type="button"
-              onClick={() => setFilterType('all')}
-              className={`debtors-filter-btn ${filterType === 'all' ? 'active-all' : ''}`}
-            >
-              සියල්ල ({debtors.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterType('with_debt')}
-              className={`debtors-filter-btn ${filterType === 'with_debt' ? 'active-debt' : ''}`}
-            >
-              ⚠️ ණය ඇති අය ({activeDebtorsCount})
-            </button>
+      <div className="debtors-toolbar glass-card debtors-toolbar-stacked">
+        <div className="debtors-toolbar-row">
+          <div className="search-box" style={{ flex: '1 1 250px', minWidth: '220px' }}>
+            <FiSearch className="search-icon" />
+            <input 
+              type="text" 
+              placeholder="Search name, phone or No..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="search-input"
+            />
           </div>
 
-          {/* Sort Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)' }}>පිළිවෙළ:</span>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="debtors-sort-select"
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {/* Quick Filter Buttons */}
+            <div className="debtors-filter-group">
+              <button
+                type="button"
+                onClick={() => setFilterType('all')}
+                className={`debtors-filter-btn ${filterType === 'all' ? 'active-all' : ''}`}
+              >
+                සියල්ල ({debtors.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType('with_debt')}
+                className={`debtors-filter-btn ${filterType === 'with_debt' ? 'active-debt' : ''}`}
+              >
+                ⚠️ ණය ඇති අය ({activeDebtorsCount})
+              </button>
+            </div>
+
+            {/* Sort Dropdown */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)' }}>පිළිවෙළ:</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="debtors-sort-select"
+              >
+                <option value="no_asc">🔢 අංකය (1, 2, 3...)</option>
+                <option value="no_desc">🔢 අංකය (අවසානය මුලට)</option>
+                <option value="debt_desc">📉 ණය වැඩිම සිට අඩුම</option>
+                <option value="debt_asc">📈 ණය අඩුම සිට වැඩිම</option>
+                <option value="risk_desc">🧠 AI අවදානම වැඩිම සිට</option>
+                <option value="name_asc">🔤 නම (A - Z)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* 3 Risk Level Filter Buttons */}
+        <div className="debtors-risk-filter-bar">
+          <span className="debtors-risk-filter-label">🧠 AI අවදානම් මට්ටම:</span>
+          <div className="debtors-risk-filter-pills">
+            <button
+              type="button"
+              onClick={() => setFilterType(prev => prev === 'low_risk' ? 'all' : 'low_risk')}
+              className={`debtors-risk-btn risk-low ${filterType === 'low_risk' ? 'active' : ''}`}
             >
-              <option value="debt_desc">📉 ණය වැඩිම සිට අඩුම</option>
-              <option value="debt_asc">📈 ණය අඩුම සිට වැඩිම</option>
-              <option value="no_asc">🔢 අංකය (1, 2, 3...)</option>
-              <option value="no_desc">🔢 අංකය (අවසානය මුලට)</option>
-              <option value="name_asc">🔤 නම (A - Z)</option>
-            </select>
+              🟢 Low ({lowRiskCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterType(prev => prev === 'medium_risk' ? 'all' : 'medium_risk')}
+              className={`debtors-risk-btn risk-medium ${filterType === 'medium_risk' ? 'active' : ''}`}
+            >
+              🟡 Medium ({mediumRiskCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterType(prev => prev === 'high_risk' ? 'all' : 'high_risk')}
+              className={`debtors-risk-btn risk-high ${filterType === 'high_risk' ? 'active' : ''}`}
+            >
+              🔴 High Risk ({highRiskCount})
+            </button>
           </div>
         </div>
       </div>
@@ -1522,6 +1579,32 @@ export default function Debtors() {
                  </div>
                </div>
              </div>
+
+             {/* AI Risk Score Insight Strip inside Debtor Profile */}
+             {ledgerDebtor && debtorRiskMap[ledgerDebtor.id] && (() => {
+               const rp = debtorRiskMap[ledgerDebtor.id];
+               return (
+                 <div className={`ledger-ai-risk-box level-${rp.riskLevel}`}>
+                   <div className="ledger-ai-risk-top">
+                     <div className="ledger-ai-risk-title">
+                       <FiShield size={16} />
+                       <span>🧠 AI ගෙවීම් අවදානම් විශ්ලේෂණය (Risk Score: {rp.riskScore}/100)</span>
+                       <span className={`risk-score-pill level-${rp.riskLevel}`}>
+                         {rp.riskLevel === 'high' ? '🔴 High Risk' : rp.riskLevel === 'medium' ? '🟡 Medium Risk' : rp.riskLevel === 'low' ? '🟢 Low Risk' : '⚪ නව'}
+                       </span>
+                     </div>
+                     <div className="ledger-ai-risk-metrics">
+                       <span>⏱️ සාමාන්‍ය ගෙවීම: <strong>{rp.avgDaysToPay ? `දින ${rp.avgDaysToPay}` : 'දත්ත නැත'}</strong></span>
+                       <span>📊 ආපසු ගෙවීම: <strong>{rp.repaymentRate}%</strong></span>
+                     </div>
+                   </div>
+                   <div className="ledger-ai-risk-msg">{rp.summaryText}</div>
+                   {rp.predictionHint && (
+                     <div className="ledger-ai-risk-hint">💡 {rp.predictionHint}</div>
+                   )}
+                 </div>
+               );
+             })()}
            </div>
            
            {/* Ledger Table Toolbar */}

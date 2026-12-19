@@ -53,6 +53,9 @@
 .debtors-kpi-card.kpi-active::before {
   background: linear-gradient(90deg, #f59e0b, #fbbf24);
 }
+.debtors-kpi-card.kpi-risk::before {
+  background: linear-gradient(90deg, #f43f5e, #e11d48);
+}
 
 .kpi-header {
   display: flex;
@@ -96,6 +99,10 @@
   background: rgba(245, 158, 11, 0.12);
   color: #f59e0b;
 }
+.kpi-icon.icon-risk {
+  background: rgba(244, 63, 94, 0.12);
+  color: #f43f5e;
+}
 
 .kpi-value {
   font-size: 2rem;
@@ -107,6 +114,7 @@
 .kpi-value.val-debt { color: #ef4444; }
 .kpi-value.val-total { color: var(--text-primary); }
 .kpi-value.val-active { color: #f59e0b; }
+.kpi-value.val-risk { color: #f43f5e; }
 
 .kpi-desc {
   font-size: 0.88rem;
@@ -163,6 +171,12 @@
   background: linear-gradient(135deg, #f59e0b, #f97316);
   color: #fff;
   box-shadow: 0 2px 12px rgba(245, 158, 11, 0.35);
+}
+
+.debtors-filter-btn.active-risk {
+  background: linear-gradient(135deg, #ef4444, #e11d48);
+  color: #fff;
+  box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
 }
 
 .debtors-sort-select {
@@ -1171,4 +1185,279 @@
   .ledger-debt-display {
     text-align: left;
   }
+}
+
+/* ============================================
+   AI RISK SCORE BADGES & LEDGER CARD
+   ============================================ */
+.debtor-risk-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 210px;
+  max-width: 290px;
+}
+
+.debtor-risk-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.risk-score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.risk-score-pill.level-low {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.risk-score-pill.level-medium {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.risk-score-pill.level-high {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.risk-score-pill.level-new {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-secondary);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+[data-theme="light"] .risk-score-pill.level-low {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+[data-theme="light"] .risk-score-pill.level-medium {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+[data-theme="light"] .risk-score-pill.level-high {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+[data-theme="light"] .risk-score-pill.level-new {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.risk-score-num {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  background: rgba(148, 163, 184, 0.12);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.risk-summary-sub {
+  font-size: 0.81rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.risk-summary-sub.level-high {
+  color: #f87171;
+}
+
+[data-theme="light"] .risk-summary-sub.level-high {
+  color: #b91c1c;
+}
+
+.ledger-ai-risk-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-color);
+  background: rgba(148, 163, 184, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ledger-ai-risk-box.level-low {
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.ledger-ai-risk-box.level-medium {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.ledger-ai-risk-box.level-high {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+[data-theme="light"] .ledger-ai-risk-box.level-low {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+[data-theme="light"] .ledger-ai-risk-box.level-medium {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+[data-theme="light"] .ledger-ai-risk-box.level-high {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.ledger-ai-risk-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ledger-ai-risk-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ledger-ai-risk-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ledger-ai-risk-msg {
+  font-size: 0.93rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.debtors-risk-filter-bar,
+.debtors-toolbar-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.debtors-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.debtors-risk-filter-bar {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.debtors-risk-filter-label {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.debtors-risk-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.debtors-risk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: 1.5px solid var(--border-color);
+  background: var(--bg-glass);
+  color: var(--text-primary);
+}
+
+.debtors-risk-btn.risk-low {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #10b981;
+}
+
+.debtors-risk-btn.risk-low:hover,
+.debtors-risk-btn.risk-low.active {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+  border-color: #059669;
+  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.3);
+}
+
+.debtors-risk-btn.risk-medium {
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #d97706;
+}
+
+.debtors-risk-btn.risk-medium:hover,
+.debtors-risk-btn.risk-medium.active {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+  border-color: #d97706;
+  box-shadow: 0 3px 12px rgba(245, 158, 11, 0.3);
+}
+
+.debtors-risk-btn.risk-high {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #ef4444;
+}
+
+.debtors-risk-btn.risk-high:hover,
+.debtors-risk-btn.risk-high.active {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #fff;
+  border-color: #dc2626;
+  box-shadow: 0 3px 12px rgba(239, 68, 68, 0.3);
+}
+
+.ledger-ai-risk-hint {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
 }

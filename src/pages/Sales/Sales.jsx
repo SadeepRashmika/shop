@@ -7,6 +7,7 @@ import { safeCommit, getResilientBillNumber, syncLatestBillNumber } from '../../
 import { getShopInfo, generateBillPDF, generateReloadReceiptPDF, formatBillQty } from '../../services/receiptService';
 import { useAuth } from '../../context/AuthContext';
 import { getNow, toDateObject, isToday, getTodayDateString, formatSriLankaDateTime, formatSriLankaDate, formatSriLankaTime } from '../../services/timeService';
+import { computeDebtorRiskProfiles } from '../../services/aiForecastService';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
@@ -104,6 +105,8 @@ export default function Sales() {
   const [checkoutModal, setCheckoutModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [selectedDebtor, setSelectedDebtor] = useState(null);
+  const [debtorRiskMap, setDebtorRiskMap] = useState({});
+  const riskFetchedRef = useRef(false);
   const [isSuccessModal, setIsSuccessModal] = useState(false);
   const [lastTransactionId, setLastTransactionId] = useState('');
   const [lastBillNumber, setLastBillNumber] = useState(null);
@@ -652,6 +655,33 @@ export default function Sales() {
       }
     }
   }, [paymentMethod, debtors, selectedDebtor, editingBill]);
+
+  // Lazy-load AI Debtor Risk Profiles when Credit mode or Checkout modal is opened
+  useEffect(() => {
+    if ((paymentMethod !== 'credit' && !checkoutModal) || debtors.length === 0 || riskFetchedRef.current) return;
+    riskFetchedRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [payRes, txnRes, relRes] = await Promise.allSettled([
+          getDocs(collection(db, 'debtor_payments')),
+          getDocs(query(collection(db, 'transactions'), where('paymentMethod', '==', 'credit'))),
+          getDocs(query(collection(db, 'reloads'), where('paymentMethod', '==', 'credit')))
+        ]);
+        if (cancelled) return;
+        const payDocs = payRes.status === 'fulfilled' ? payRes.value.docs : [];
+        const txnDocs = txnRes.status === 'fulfilled' ? txnRes.value.docs : [];
+        const reloadDocs = relRes.status === 'fulfilled' ? relRes.value.docs : [];
+        const profiles = computeDebtorRiskProfiles(debtors, payDocs, txnDocs, reloadDocs, getNow(), {
+          payFetchOk: payRes.status === 'fulfilled'
+        });
+        setDebtorRiskMap(profiles);
+      } catch (err) {
+        console.warn('Could not compute debtor risk profiles in Sales:', err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [paymentMethod, checkoutModal, debtors]);
 
   // F1 keyboard shortcut, Arrow Key navigation + Enter OK for Bill Preview / Checkout Modal
   // AND + / - keys to change cart item quantity
@@ -2251,8 +2281,13 @@ export default function Sales() {
                     </button>
                   </div>
                   {paymentMethod === 'credit' && selectedDebtor && (
-                    <span style={{ fontWeight: '700', color: '#d97706', fontSize: '0.78rem' }}>
+                    <span style={{ fontWeight: '700', color: '#d97706', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                       #{selectedDebtor.debtorNo || '-'} {selectedDebtor.name}
+                      {debtorRiskMap[selectedDebtor.id]?.riskLevel === 'high' && (
+                        <span className="sales-risk-pill level-high" title={debtorRiskMap[selectedDebtor.id].summaryText}>
+                          🔴 High Risk
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
@@ -2929,6 +2964,7 @@ export default function Sales() {
                     d.debtorNo?.toString().includes(cleanS);
                 }).map(d => {
                   const owed = Number(d.totalOwed || 0);
+                  const dr = debtorRiskMap[d.id];
                   return (
                     <div
                       key={d.id}
@@ -2937,7 +2973,15 @@ export default function Sales() {
                     >
                       <FiUser style={{ flexShrink: 0, fontSize: '1.15rem' }} />
                       <div className="min-info">
-                        <span>#{d.debtorNo || '-'} {d.name}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span>#{d.debtorNo || '-'} {d.name}</span>
+                          {dr && dr.riskLevel !== 'new' && (
+                            <span className={`sales-risk-pill level-${dr.riskLevel}`}>
+                              {dr.riskLevel === 'high' ? '🔴 High Risk' : dr.riskLevel === 'medium' ? '🟡 Med' : '🟢 Low'}
+                              {dr.avgDaysToPay ? ` (~දින ${dr.avgDaysToPay})` : ''}
+                            </span>
+                          )}
+                        </div>
                         {d.phone && <small>{d.phone}</small>}
                       </div>
                       <span className={`debtor-mini-owed ${owed > 0 ? 'has-debt' : 'no-debt'}`}>
@@ -2947,6 +2991,14 @@ export default function Sales() {
                   );
                 })}
               </div>
+              {selectedDebtor && debtorRiskMap[selectedDebtor.id] && debtorRiskMap[selectedDebtor.id].riskLevel !== 'new' && (
+                <div className={`sales-risk-alert level-${debtorRiskMap[selectedDebtor.id].riskLevel}`}>
+                  <span>
+                    {debtorRiskMap[selectedDebtor.id].riskLevel === 'high' ? '⚠️ AI අවදානම් ඇඟවීම:' : debtorRiskMap[selectedDebtor.id].riskLevel === 'medium' ? '⚡ AI සටහන:' : '✅ AI ගෙවීම් රටාව:'}
+                  </span>{' '}
+                  <strong>{debtorRiskMap[selectedDebtor.id].summaryText}</strong>
+                </div>
+              )}
             </div>
           )}
 

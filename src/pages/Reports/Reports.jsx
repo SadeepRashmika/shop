@@ -2,19 +2,19 @@ import { useState, useEffect, useMemo } from 'react';
 import { collection, getDocs, onSnapshot, query, orderBy, where, Timestamp } from 'firebase/firestore';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../services/firebase';
-import { 
-  getNow, 
-  getTodayStart, 
-  getTodayEnd, 
-  getMonthStart, 
-  getMonthEnd, 
-  getTodayDateString, 
-  getCurrentMonthString, 
-  getCurrentYearString, 
-  isToday, 
-  isThisMonth, 
-  isThisYear, 
-  toDateObject, 
+import {
+  getNow,
+  getTodayStart,
+  getTodayEnd,
+  getMonthStart,
+  getMonthEnd,
+  getTodayDateString,
+  getCurrentMonthString,
+  getCurrentYearString,
+  isToday,
+  isThisMonth,
+  isThisYear,
+  toDateObject,
   toUtcSeconds,
   formatSriLankaDate,
   formatSriLankaTime,
@@ -26,12 +26,12 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import BillModal from '../../components/common/BillModal';
 import { generateBillPDF } from '../../services/receiptService';
-import { 
-  FiBarChart2, FiDollarSign, FiShoppingBag, FiTrendingUp, 
+import {
+  FiBarChart2, FiDollarSign, FiShoppingBag, FiTrendingUp,
   FiActivity, FiArrowUpRight, FiArrowDownRight, FiDownload, FiPrinter, FiCalendar, FiSearch, FiFileText, FiLayers, FiEye, FiAlertTriangle, FiPackage, FiZap
 } from 'react-icons/fi';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LineChart, Line, Legend, ReferenceLine } from 'recharts';
-import { computeSalesForecast, computeReorderPredictions } from '../../services/aiForecastService';
+import { computeSalesForecast, computeReorderPredictions, extractBrandGroups, matchesBrandOrQuery } from '../../services/aiForecastService';
 import * as XLSX from 'xlsx';
 import './Reports.css';
 
@@ -77,6 +77,9 @@ export default function Reports() {
   const [invMap, setInvMap] = useState({});
   const [itemsList, setItemsList] = useState([]);
   const [reorderUrgencyFilter, setReorderUrgencyFilter] = useState('all'); // 'all', 'critical', 'warning'
+  const [reorderCategoryFilter, setReorderCategoryFilter] = useState('සියල්ල');
+  const [reorderBrandFilter, setReorderBrandFilter] = useState('all');
+  const [reorderSearch, setReorderSearch] = useState('');
   const [sahalPeriodMode, setSahalPeriodMode] = useState('daily'); // 'daily' or 'monthly'
   const [sahalSelectedDate, setSahalSelectedDate] = useState(getTodayDateString());
   const [sahalSelectedMonth, setSahalSelectedMonth] = useState(getCurrentMonthString());
@@ -108,19 +111,19 @@ export default function Reports() {
   // Helper to extract the weight multiplier in kilograms for rice packets (e.g. 5kg -> 5, 10kg -> 10, 25kg -> 25, 30kg -> 30) or loose rice (-> 1)
   const getItemWeightInKg = (itemName, invItem) => {
     const name = (itemName || invItem?.name || '').toString().toLowerCase();
-    
+
     // 1. Check if name contains pattern like "5kg", "10 kg", "25kg", "30 kg", "50kg", "5 kg", etc.
     const kgMatch = name.match(/(\d+(?:\.\d+)?)\s*(?:kg|කිලෝ|කි\.ග්‍රෑ|කිග්‍රෑ)/i);
     if (kgMatch) {
       return parseFloat(kgMatch[1]);
     }
-    
+
     // 2. Check for grams like "500g", "250g"
     const gMatch = name.match(/(\d+(?:\.\d+)?)\s*(?:g|ග්‍රෑම්|ග්‍රෑ)/i);
     if (gMatch && !name.includes('kg') && !name.includes('කිලෝ')) {
       return parseFloat(gMatch[1]) / 1000;
     }
-    
+
     // 3. Check if invItem has explicit weight/packetWeight field
     if (invItem?.packetWeight || invItem?.weight) {
       const w = parseFloat(invItem.packetWeight || invItem.weight);
@@ -219,8 +222,8 @@ export default function Reports() {
       const dateStr = `${y}-${m}-${day}`;
       const monthStr = `${y}-${m}`;
 
-      const isMatch = (sahalPeriodMode === 'daily') 
-        ? (dateStr === targetDateStr) 
+      const isMatch = (sahalPeriodMode === 'daily')
+        ? (dateStr === targetDateStr)
         : (monthStr === targetMonthStr);
 
       if (!isMatch) return;
@@ -314,8 +317,8 @@ export default function Reports() {
       const dateStr = `${y}-${m}-${day}`;
       const monthStr = `${y}-${m}`;
 
-      const isMatch = (polthelPeriodMode === 'daily') 
-        ? (dateStr === targetDateStr) 
+      const isMatch = (polthelPeriodMode === 'daily')
+        ? (dateStr === targetDateStr)
         : (monthStr === targetMonthStr);
 
       if (!isMatch) return;
@@ -660,10 +663,10 @@ export default function Reports() {
       const workbook = XLSX.utils.book_new();
 
       // SHEET 1: Executive Summary
-      const summaryPeriodName = periodType === 'daily' 
-        ? `දිනපතා වාර්තාව (${targetDateStr})` 
-        : periodType === 'monthly' 
-          ? `මාසික වාර්තාව (${targetDateStr})` 
+      const summaryPeriodName = periodType === 'daily'
+        ? `දිනපතා වාර්තාව (${targetDateStr})`
+        : periodType === 'monthly'
+          ? `මාසික වාර්තාව (${targetDateStr})`
           : `වාර්ෂික වාර්තාව (${targetDateStr})`;
 
       const summaryRows = [
@@ -808,7 +811,7 @@ export default function Reports() {
   const handleSelectItemGraph = (itemName) => {
     setItemSearchQuery(''); // clear query
     setSelectedItemForChart(itemName);
-    
+
     // Generate data array for last 30 days based on synced real time
     const dailyMap = {};
     const now = getNow();
@@ -825,7 +828,7 @@ export default function Reports() {
         if (itemInTxn) {
           const key = txnDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
           if (dailyMap[key] !== undefined) {
-             dailyMap[key] += Number(itemInTxn.quantity);
+            dailyMap[key] += Number(itemInTxn.quantity);
           }
         }
       }
@@ -877,14 +880,14 @@ export default function Reports() {
   // Helper to render transaction detail row
   const renderTxnDetailRow = (txn) => (
     <div key={txn.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', marginBottom: '2px' }}>
-      <div 
+      <div
         onClick={() => setExpandedTxnId(expandedTxnId === txn.id ? null : txn.id)}
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 10px', cursor: 'pointer', borderRadius: '6px', transition: 'background 0.2s' }}
         onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'}
         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
       >
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 'bold', color: '#cbd5e1', fontSize: '14px' }}>#{txn.billNumber ? String(txn.billNumber).padStart(6,'0') : txn.id.substring(0,8)}</div>
+          <div style={{ fontWeight: 'bold', color: '#cbd5e1', fontSize: '14px' }}>#{txn.billNumber ? String(txn.billNumber).padStart(6, '0') : txn.id.substring(0, 8)}</div>
           <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>{formatDate(txn.timestamp)}</div>
           <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
             <span style={{ padding: '2px 8px', borderRadius: '4px', background: txn.paymentMethod === 'CASH' || txn.paymentMethod === 'cash' ? 'rgba(16,185,129,0.15)' : 'rgba(99,102,241,0.15)', color: txn.paymentMethod === 'CASH' || txn.paymentMethod === 'cash' ? '#10b981' : '#818cf8', fontSize: '10px', fontWeight: 600 }}>
@@ -898,7 +901,7 @@ export default function Reports() {
             <div style={{ fontSize: '12px', color: '#3b82f6' }}>ලාභය: Rs. {Number(txn.profit || 0).toFixed(2)}</div>
             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{txn.items?.length || 0} භාණ්ඩ</div>
           </div>
-          <button 
+          <button
             type="button"
             className="view-bill-btn-pill"
             title="බිල්පත බලන්න (View Bill)"
@@ -945,14 +948,14 @@ export default function Reports() {
             </tbody>
           </table>
           <div className="expanded-actions-bar">
-            <button 
+            <button
               type="button"
               className="btn-action-view"
               onClick={() => setViewingBillTxn(txn)}
             >
               <FiEye /> බිල්පත බලන්න (View Bill)
             </button>
-            <button 
+            <button
               type="button"
               className="btn-action-print"
               onClick={() => generateBillPDF(txn)}
@@ -968,62 +971,62 @@ export default function Reports() {
   return (
     <div className="reports-page fade-in">
       <div className="page-header">
-         <div>
-            <h1 className="page-title gradient-text">{t('nav.reports')}</h1>
-            <p className="page-subtitle">{t('reports.subtitle')}</p>
-         </div>
-         <div className="report-actions-bar" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <Button 
-              onClick={() => setIsReportGenModalOpen(true)} 
-              variant="primary" 
-              icon={<FiLayers />} 
-              size="sm"
-              style={{ background: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', border: 'none', fontWeight: 700, boxShadow: '0 4px 14px rgba(139, 92, 246, 0.4)' }}
-            >
-              📊 සම්පූර්ණ වාර්තා (Generate Full Report)
-            </Button>
-            <Button onClick={downloadDailyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
-              දෛනික වාර්තාව (Daily)
-            </Button>
-            <Button onClick={downloadMonthlyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
-              මාසික වාර්තාව (Monthly)
-            </Button>
-            <Button onClick={downloadYearlyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
-              වාර්ෂික වාර්තාව (Yearly)
-            </Button>
-            <Button onClick={handlePrintReport} variant="secondary" icon={<FiPrinter />} size="sm">
-              {t('reports.print')}
-            </Button>
-         </div>
+        <div>
+          <h1 className="page-title gradient-text">{t('nav.reports')}</h1>
+          <p className="page-subtitle">{t('reports.subtitle')}</p>
+        </div>
+        <div className="report-actions-bar" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Button
+            onClick={() => setIsReportGenModalOpen(true)}
+            variant="primary"
+            icon={<FiLayers />}
+            size="sm"
+            style={{ background: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', border: 'none', fontWeight: 700, boxShadow: '0 4px 14px rgba(139, 92, 246, 0.4)' }}
+          >
+            📊 සම්පූර්ණ වාර්තා (Generate Full Report)
+          </Button>
+          <Button onClick={downloadDailyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
+            දෛනික වාර්තාව (Daily)
+          </Button>
+          <Button onClick={downloadMonthlyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
+            මාසික වාර්තාව (Monthly)
+          </Button>
+          <Button onClick={downloadYearlyReport} variant="secondary" icon={<FiDownload />} size="sm" disabled={genLoading}>
+            වාර්ෂික වාර්තාව (Yearly)
+          </Button>
+          <Button onClick={handlePrintReport} variant="secondary" icon={<FiPrinter />} size="sm">
+            {t('reports.print')}
+          </Button>
+        </div>
       </div>
 
       {/* Tab Navigation */}
       <div className="report-tabs glass-card">
-        <button 
+        <button
           className={`report-tab ${activeTab === 'overview' ? 'active' : ''}`}
           onClick={() => setActiveTab('overview')}
         >
           <FiBarChart2 /> {t('reports.overview')}
         </button>
-        <button 
+        <button
           className={`report-tab ${activeTab === 'daily' ? 'active' : ''}`}
           onClick={() => setActiveTab('daily')}
         >
           <FiCalendar /> {t('reports.daily')}
         </button>
-        <button 
+        <button
           className={`report-tab ${activeTab === 'monthly' ? 'active' : ''}`}
           onClick={() => setActiveTab('monthly')}
         >
           <FiTrendingUp /> {t('reports.monthly')}
         </button>
-        <button 
+        <button
           className={`report-tab ${activeTab === 'yearly' ? 'active' : ''}`}
           onClick={() => setActiveTab('yearly')}
         >
           <FiBarChart2 /> වාර්ෂික (Yearly)
         </button>
-        <button 
+        <button
           className={`report-tab ${activeTab === 'item' ? 'active' : ''}`}
           onClick={() => setActiveTab('item')}
         >
@@ -1079,76 +1082,76 @@ export default function Reports() {
               </h3>
               <div className="chart-container">
                 {activeTab === 'item' ? (
-                   <div className="item-analysis-section" style={{display:'flex', flexDirection:'column', height:'100%'}}>
-                      <div className="search-box glass-card mb-4" style={{display: 'flex', alignItems: 'center', padding: '12px 16px', borderRadius: '12px', border: '1.5px solid var(--border-color)', background: 'var(--bg-glass)', boxShadow: '0 4px 12px rgba(0,0,0,0.04)'}}>
-                         <FiSearch style={{marginRight: 12, color: 'var(--primary-400)', fontSize: '1.1rem'}}/>
-                         <input 
-                           type="text"
-                           placeholder="Search name, barcode or Item No to view graph..."
-                           value={itemSearchQuery}
-                           onChange={(e) => setItemSearchQuery(e.target.value)}
-                           style={{background: 'transparent', border: 'none', color: 'var(--text-primary)', width: '100%', outline: 'none', fontSize: '0.95rem', fontWeight: 600}}
-                         />
-                      </div>
-                      
-                      {itemSearchQuery && (
-                         <div className="search-results-list" style={{background: 'var(--bg-card)', padding: '8px', borderRadius: '14px', zIndex: 10, marginBottom: '15px', border: '1.5px solid var(--border-color)', boxShadow: '0 10px 30px rgba(0,0,0,0.12)'}}>
-                            {Object.values(inventoryItems)
-                               .filter(inv => {
-                                 if (itemSearchQuery && inv.itemNo?.toString() === itemSearchQuery.trim()) return true;
-                                 return inv.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) ||
-                                        inv.barcode?.toLowerCase().includes(itemSearchQuery.toLowerCase());
-                               })
-                               .slice(0, 5)
-                               .map((inv, idx) => (
-                                 <div 
-                                    key={idx} 
-                                    onClick={() => handleSelectItemGraph(inv.name)} 
-                                    style={{padding: '10px 14px', cursor: 'pointer', borderRadius: '10px', marginBottom: '4px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.92rem', transition: 'all 0.15s ease'}}
-                                    onMouseOver={(e) => {
-                                      e.currentTarget.style.background = 'var(--primary-50, rgba(139, 92, 246, 0.12))';
-                                      e.currentTarget.style.color = 'var(--primary-400)';
-                                    }}
-                                    onMouseOut={(e) => {
-                                      e.currentTarget.style.background = 'transparent';
-                                      e.currentTarget.style.color = 'var(--text-primary)';
-                                    }}
-                                 >
-                                    <span>{inv.name}</span>
-                                    <span style={{fontSize: '0.82rem', color: 'var(--primary-400)', fontWeight: 700, background: 'rgba(139, 92, 246, 0.12)', padding: '2px 8px', borderRadius: '6px'}}>#{inv.itemNo || '-'}</span>
-                                 </div>
-                               ))
-                            }
-                         </div>
-                      )}
+                  <div className="item-analysis-section" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                    <div className="search-box glass-card mb-4" style={{ display: 'flex', alignItems: 'center', padding: '12px 16px', borderRadius: '12px', border: '1.5px solid var(--border-color)', background: 'var(--bg-glass)', boxShadow: '0 4px 12px rgba(0,0,0,0.04)' }}>
+                      <FiSearch style={{ marginRight: 12, color: 'var(--primary-400)', fontSize: '1.1rem' }} />
+                      <input
+                        type="text"
+                        placeholder="Search name, barcode or Item No to view graph..."
+                        value={itemSearchQuery}
+                        onChange={(e) => setItemSearchQuery(e.target.value)}
+                        style={{ background: 'transparent', border: 'none', color: 'var(--text-primary)', width: '100%', outline: 'none', fontSize: '0.95rem', fontWeight: 600 }}
+                      />
+                    </div>
 
-                      {selectedItemForChart && itemChartData.length > 0 ? (
-                        <>
-                          <h4 style={{marginBottom: '15px', color: 'var(--text-primary)', fontSize: '14px', fontWeight: 600}}>Sales (Qty) over last 30 days: <span style={{color: 'var(--primary-400)', fontWeight: 'bold'}}>{selectedItemForChart}</span></h4>
-                          <ResponsiveContainer width="100%" height={260}>
-                            <LineChart data={itemChartData}>
-                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                              <XAxis dataKey="date" stroke="var(--text-secondary)" fontSize={12} />
-                              <YAxis stroke="var(--text-secondary)" fontSize={12} allowDecimals={false} />
-                              <Tooltip 
-                                contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.15)', padding: '10px 14px' }}
-                                labelStyle={{ color: 'var(--text-primary)', fontWeight: '700', fontSize: '14px', marginBottom: '6px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}
-                                itemStyle={{ color: 'var(--primary-400)', fontWeight: '600', fontSize: '13px' }}
-                                formatter={(value) => [
-                                  `${typeof value === 'number' ? (Number.isInteger(value) ? value : Number(value).toFixed(2)) : value}`,
-                                  'Quantity Sold'
-                                ]}
-                              />
-                              <Line type="monotone" dataKey="qty" stroke="#10b981" strokeWidth={3} dot={{ fill: '#10b981', r: 4 }} />
-                            </LineChart>
-                          </ResponsiveContainer>
-                        </>
-                      ) : selectedItemForChart ? (
-                         <div className="empty-chart" style={{paddingTop: '40px'}}>No sales data found for {selectedItemForChart} in the last 30 days.</div>
-                      ) : (
-                         itemSearchQuery === '' && <div className="empty-chart" style={{paddingTop: '40px'}}><FiSearch style={{fontSize: 24, marginBottom: 8, opacity: 0.5}}/><br/>Search and select an item to view its sales graph</div>
-                      )}
-                   </div>
+                    {itemSearchQuery && (
+                      <div className="search-results-list" style={{ background: 'var(--bg-card)', padding: '8px', borderRadius: '14px', zIndex: 10, marginBottom: '15px', border: '1.5px solid var(--border-color)', boxShadow: '0 10px 30px rgba(0,0,0,0.12)' }}>
+                        {Object.values(inventoryItems)
+                          .filter(inv => {
+                            if (itemSearchQuery && inv.itemNo?.toString() === itemSearchQuery.trim()) return true;
+                            return inv.name.toLowerCase().includes(itemSearchQuery.toLowerCase()) ||
+                              inv.barcode?.toLowerCase().includes(itemSearchQuery.toLowerCase());
+                          })
+                          .slice(0, 5)
+                          .map((inv, idx) => (
+                            <div
+                              key={idx}
+                              onClick={() => handleSelectItemGraph(inv.name)}
+                              style={{ padding: '10px 14px', cursor: 'pointer', borderRadius: '10px', marginBottom: '4px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.92rem', transition: 'all 0.15s ease' }}
+                              onMouseOver={(e) => {
+                                e.currentTarget.style.background = 'var(--primary-50, rgba(139, 92, 246, 0.12))';
+                                e.currentTarget.style.color = 'var(--primary-400)';
+                              }}
+                              onMouseOut={(e) => {
+                                e.currentTarget.style.background = 'transparent';
+                                e.currentTarget.style.color = 'var(--text-primary)';
+                              }}
+                            >
+                              <span>{inv.name}</span>
+                              <span style={{ fontSize: '0.82rem', color: 'var(--primary-400)', fontWeight: 700, background: 'rgba(139, 92, 246, 0.12)', padding: '2px 8px', borderRadius: '6px' }}>#{inv.itemNo || '-'}</span>
+                            </div>
+                          ))
+                        }
+                      </div>
+                    )}
+
+                    {selectedItemForChart && itemChartData.length > 0 ? (
+                      <>
+                        <h4 style={{ marginBottom: '15px', color: 'var(--text-primary)', fontSize: '14px', fontWeight: 600 }}>Sales (Qty) over last 30 days: <span style={{ color: 'var(--primary-400)', fontWeight: 'bold' }}>{selectedItemForChart}</span></h4>
+                        <ResponsiveContainer width="100%" height={260}>
+                          <LineChart data={itemChartData}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
+                            <XAxis dataKey="date" stroke="var(--text-secondary)" fontSize={12} />
+                            <YAxis stroke="var(--text-secondary)" fontSize={12} allowDecimals={false} />
+                            <Tooltip
+                              contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.15)', padding: '10px 14px' }}
+                              labelStyle={{ color: 'var(--text-primary)', fontWeight: '700', fontSize: '14px', marginBottom: '6px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}
+                              itemStyle={{ color: 'var(--primary-400)', fontWeight: '600', fontSize: '13px' }}
+                              formatter={(value) => [
+                                `${typeof value === 'number' ? (Number.isInteger(value) ? value : Number(value).toFixed(2)) : value}`,
+                                'Quantity Sold'
+                              ]}
+                            />
+                            <Line type="monotone" dataKey="qty" stroke="#10b981" strokeWidth={3} dot={{ fill: '#10b981', r: 4 }} />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </>
+                    ) : selectedItemForChart ? (
+                      <div className="empty-chart" style={{ paddingTop: '40px' }}>No sales data found for {selectedItemForChart} in the last 30 days.</div>
+                    ) : (
+                      itemSearchQuery === '' && <div className="empty-chart" style={{ paddingTop: '40px' }}><FiSearch style={{ fontSize: 24, marginBottom: 8, opacity: 0.5 }} /><br />Search and select an item to view its sales graph</div>
+                    )}
+                  </div>
                 ) : activeTab === 'overview' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
                     {/* Top Selling Items Bar Chart */}
@@ -1160,11 +1163,11 @@ export default function Reports() {
                         <ResponsiveContainer width="100%" height={240}>
                           <BarChart data={chartData} barCategoryGap="30%">
                             <defs>
-                              <linearGradient id="barGrad0" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.9}/><stop offset="100%" stopColor="#8b5cf6" stopOpacity={0.5}/></linearGradient>
-                              <linearGradient id="barGrad1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ec4899" stopOpacity={0.9}/><stop offset="100%" stopColor="#ec4899" stopOpacity={0.5}/></linearGradient>
-                              <linearGradient id="barGrad2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3b82f6" stopOpacity={0.9}/><stop offset="100%" stopColor="#3b82f6" stopOpacity={0.5}/></linearGradient>
-                              <linearGradient id="barGrad3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#10b981" stopOpacity={0.9}/><stop offset="100%" stopColor="#10b981" stopOpacity={0.5}/></linearGradient>
-                              <linearGradient id="barGrad4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#f59e0b" stopOpacity={0.9}/><stop offset="100%" stopColor="#f59e0b" stopOpacity={0.5}/></linearGradient>
+                              <linearGradient id="barGrad0" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.9} /><stop offset="100%" stopColor="#8b5cf6" stopOpacity={0.5} /></linearGradient>
+                              <linearGradient id="barGrad1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ec4899" stopOpacity={0.9} /><stop offset="100%" stopColor="#ec4899" stopOpacity={0.5} /></linearGradient>
+                              <linearGradient id="barGrad2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3b82f6" stopOpacity={0.9} /><stop offset="100%" stopColor="#3b82f6" stopOpacity={0.5} /></linearGradient>
+                              <linearGradient id="barGrad3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#10b981" stopOpacity={0.9} /><stop offset="100%" stopColor="#10b981" stopOpacity={0.5} /></linearGradient>
+                              <linearGradient id="barGrad4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#f59e0b" stopOpacity={0.9} /><stop offset="100%" stopColor="#f59e0b" stopOpacity={0.5} /></linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
                             <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} />
@@ -1236,7 +1239,7 @@ export default function Reports() {
                               </defs>
                               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
                               <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tick={{ fontWeight: 600 }} interval={1} padding={{ left: 10, right: 10 }} />
-                              <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={v => `Rs.${(v/1000).toFixed(0)}k`} />
+                              <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={v => `Rs.${(v / 1000).toFixed(0)}k`} />
                               <Tooltip
                                 content={({ active, payload, label }) => {
                                   if (!active || !payload || payload.length === 0) return null;
@@ -1349,99 +1352,6 @@ export default function Reports() {
                           පසුගිය දිනයන් 14 ක් ගනුදෙනු නොමැත
                         </div>
                       )}
-                    </div>
-
-                    {/* AI Reorder Prediction Section */}
-                    <div className="ai-reorder-panel">
-                      <div className="ai-panel-header">
-                        <div>
-                          <div className="ai-panel-title">
-                            <span className="ai-badge warn"><FiAlertTriangle /> AI තොග පුරෝකථනය</span>
-                            <span>තොග අවසන් වීමට පෙර ඇණවුම් අනතුරු ඇඟවීම් (AI Reorder Prediction)</span>
-                          </div>
-                          <div className="ai-panel-subtitle">
-                            පසුගිය දින 30 විකුණුම් වේගය අනුව ඉදිරි දින 14 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ සහ ඇණවුම් ප්‍රමාණ
-                          </div>
-                        </div>
-
-                        <div className="ai-reorder-filters">
-                          <button
-                            type="button"
-                            className={`ai-filter-btn ${reorderUrgencyFilter === 'all' ? 'active' : ''}`}
-                            onClick={() => setReorderUrgencyFilter('all')}
-                          >
-                            සියල්ල ({reorderReport.predictions.length})
-                          </button>
-                          <button
-                            type="button"
-                            className={`ai-filter-btn critical ${reorderUrgencyFilter === 'critical' ? 'active' : ''}`}
-                            onClick={() => setReorderUrgencyFilter('critical')}
-                          >
-                            🔴 හදිසි ≤ දින 3 ({reorderReport.criticalCount})
-                          </button>
-                          <button
-                            type="button"
-                            className={`ai-filter-btn warning ${reorderUrgencyFilter === 'warning' ? 'active' : ''}`}
-                            onClick={() => setReorderUrgencyFilter('warning')}
-                          >
-                            🟠 අවදානම් ≤ දින 7 ({reorderReport.warningCount})
-                          </button>
-                        </div>
-                      </div>
-
-                      {(() => {
-                        const visiblePredictions = reorderReport.predictions.filter(p => {
-                          if (reorderUrgencyFilter === 'critical') return p.urgency === 'critical';
-                          if (reorderUrgencyFilter === 'warning') return p.urgency === 'critical' || p.urgency === 'warning';
-                          return true;
-                        });
-
-                        if (visiblePredictions.length === 0) {
-                          return (
-                            <div className="ai-reorder-empty">
-                              ✅ තෝරාගත් කාණ්ඩය යටතේ හදිසි තොග හිඟයක් පුරෝකථනය වී නොමැත.
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div className="ai-reorder-list">
-                            {visiblePredictions.slice(0, 15).map(pred => (
-                              <div key={pred.id} className={`ai-reorder-item ${pred.urgency}`}>
-                                <div className="ai-reorder-main">
-                                  <div className="ai-reorder-headline">
-                                    <span className={`ai-urgency-pill ${pred.urgency}`}>
-                                      {pred.daysRemaining === 0
-                                        ? '🚫 තොග අවසන්'
-                                        : `⏳ තව දින ${pred.daysRemaining}කින් අවසන්`}
-                                    </span>
-                                    <span className="ai-reorder-msg">{pred.message}</span>
-                                  </div>
-                                  <div className="ai-reorder-meta">
-                                    <span>📦 දැනට තොගය: <strong>{pred.stock % 1 === 0 ? pred.stock : pred.stock.toFixed(2)} {pred.unitShort}</strong></span>
-                                    <span>•</span>
-                                    <span>⚡ දෛනික විකුණුම් වේගය: <strong>{pred.dailyVelocity.toFixed(1)} {pred.unitShort}/දිනකට</strong></span>
-                                    <span>•</span>
-                                    <span>📊 දින 14 විකුණුම්: <strong>{pred.sold14 % 1 === 0 ? pred.sold14 : pred.sold14.toFixed(2)} {pred.unitShort}</strong></span>
-                                  </div>
-                                </div>
-
-                                <div className="ai-reorder-action-box">
-                                  <div className="ai-order-qty-label">යෝජිත ඇණවුම</div>
-                                  <div className="ai-order-qty-value">
-                                    {pred.unitLabel} {pred.suggestedOrderQty}
-                                  </div>
-                                  {pred.estimatedOrderCost > 0 && (
-                                    <div className="ai-order-cost">
-                                      ~Rs. {Math.round(pred.estimatedOrderCost).toLocaleString('en-LK')}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        );
-                      })()}
                     </div>
 
                     {/* Dedicated Rice (සහල්) Sales Section: Daily or Monthly View */}
@@ -1667,8 +1577,8 @@ export default function Reports() {
                           </div>
                           <div>
                             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                              {sahalPeriodMode === 'daily' 
-                                ? `${sahalSelectedDate === getTodayDateString() ? 'අද දින' : sahalSelectedDate} සහල් ආදායම` 
+                              {sahalPeriodMode === 'daily'
+                                ? `${sahalSelectedDate === getTodayDateString() ? 'අද දින' : sahalSelectedDate} සහල් ආදායම`
                                 : `${sahalSelectedMonth === getCurrentMonthString() ? 'මේ මාසයේ' : sahalSelectedMonth} සහල් ආදායම`}
                             </div>
                             <div style={{ fontSize: '20px', fontWeight: 800, color: sahalPeriodMode === 'daily' ? '#10b981' : '#3b82f6' }}>
@@ -1775,12 +1685,12 @@ export default function Reports() {
                           >
                             <defs>
                               <linearGradient id="sahalDailyGrad" x1="0" y1="0" x2="1" y2="0">
-                                <stop offset="0%" stopColor="#10b981" stopOpacity={0.85}/>
-                                <stop offset="100%" stopColor="#34d399" stopOpacity={1}/>
+                                <stop offset="0%" stopColor="#10b981" stopOpacity={0.85} />
+                                <stop offset="100%" stopColor="#34d399" stopOpacity={1} />
                               </linearGradient>
                               <linearGradient id="sahalMonthlyGrad" x1="0" y1="0" x2="1" y2="0">
-                                <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.85}/>
-                                <stop offset="100%" stopColor="#60a5fa" stopOpacity={1}/>
+                                <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.85} />
+                                <stop offset="100%" stopColor="#60a5fa" stopOpacity={1} />
                               </linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border-color)" />
@@ -1789,7 +1699,7 @@ export default function Reports() {
                               stroke="var(--text-secondary)"
                               fontSize={11}
                               tickFormatter={v => sahalViewMode === 'revenue'
-                                ? `Rs.${v >= 1000 ? (v/1000).toFixed(0)+'k' : v}`
+                                ? `Rs.${v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v}`
                                 : `${v}kg`}
                             />
                             <YAxis
@@ -2066,8 +1976,8 @@ export default function Reports() {
                           </div>
                           <div>
                             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                              {polthelPeriodMode === 'daily' 
-                                ? `${polthelSelectedDate === getTodayDateString() ? 'අද දින' : polthelSelectedDate} පොල්තෙල් ආදායම` 
+                              {polthelPeriodMode === 'daily'
+                                ? `${polthelSelectedDate === getTodayDateString() ? 'අද දින' : polthelSelectedDate} පොල්තෙල් ආදායම`
                                 : `${polthelSelectedMonth === getCurrentMonthString() ? 'මේ මාසයේ' : polthelSelectedMonth} පොල්තෙල් ආදායම`}
                             </div>
                             <div style={{ fontSize: '20px', fontWeight: 800, color: polthelPeriodMode === 'daily' ? '#f59e0b' : '#8b5cf6' }}>
@@ -2174,12 +2084,12 @@ export default function Reports() {
                           >
                             <defs>
                               <linearGradient id="polthelDailyGrad" x1="0" y1="0" x2="1" y2="0">
-                                <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.85}/>
-                                <stop offset="100%" stopColor="#fbbf24" stopOpacity={1}/>
+                                <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.85} />
+                                <stop offset="100%" stopColor="#fbbf24" stopOpacity={1} />
                               </linearGradient>
                               <linearGradient id="polthelMonthlyGrad" x1="0" y1="0" x2="1" y2="0">
-                                <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.85}/>
-                                <stop offset="100%" stopColor="#a78bfa" stopOpacity={1}/>
+                                <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.85} />
+                                <stop offset="100%" stopColor="#a78bfa" stopOpacity={1} />
                               </linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border-color)" />
@@ -2188,7 +2098,7 @@ export default function Reports() {
                               stroke="var(--text-secondary)"
                               fontSize={11}
                               tickFormatter={v => polthelViewMode === 'revenue'
-                                ? `Rs.${v >= 1000 ? (v/1000).toFixed(0)+'k' : v}`
+                                ? `Rs.${v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v}`
                                 : `${v} බෝතල්`}
                             />
                             <YAxis
@@ -2241,156 +2151,347 @@ export default function Reports() {
                         </div>
                       )}
                     </div>
+
+                    {/* AI Reorder Prediction Section */}
+                    <div className="ai-reorder-panel">
+                      {(() => {
+                        const reorderCategories = [
+                          'සියල්ල',
+                          ...Array.from(new Set(reorderReport.predictions.map(p => (p.category || '').trim()).filter(Boolean)))
+                        ];
+                        const categoryFiltered = reorderCategoryFilter === 'සියල්ල'
+                          ? reorderReport.predictions
+                          : reorderReport.predictions.filter(p => (p.category || '').trim() === reorderCategoryFilter);
+
+                        const brandGroups = extractBrandGroups(categoryFiltered);
+                        const brandFiltered = categoryFiltered.filter(p =>
+                          matchesBrandOrQuery(p, reorderBrandFilter, reorderSearch, brandGroups)
+                        );
+
+                        const catCriticalCount = brandFiltered.filter(p => p.urgency === 'critical').length;
+                        const catWarningCount = brandFiltered.filter(p => p.urgency === 'warning').length;
+
+                        const visiblePredictions = brandFiltered.filter(p => {
+                          if (reorderUrgencyFilter === 'critical') return p.urgency === 'critical';
+                          if (reorderUrgencyFilter === 'warning') return p.urgency === 'critical' || p.urgency === 'warning';
+                          return true;
+                        });
+
+                        return (
+                          <>
+                            <div className="ai-panel-header">
+                              <div>
+                                <div className="ai-panel-title">
+                                  <span className="ai-badge warn"><FiAlertTriangle /> AI තොග පුරෝකථනය</span>
+                                  <span>තොග අවසන් වීමට පෙර ඇණවුම් අනතුරු ඇඟවීම් (AI Reorder Prediction)</span>
+                                </div>
+                                <div className="ai-panel-subtitle">
+                                  පසුගිය දින 30 විකුණුම් වේගය අනුව ඉදිරි දින 14 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ සහ ඇණවුම් ප්‍රමාණ
+                                </div>
+                              </div>
+
+                              <div className="ai-reorder-filters">
+                                <button
+                                  type="button"
+                                  className={`ai-filter-btn ${reorderUrgencyFilter === 'all' ? 'active' : ''}`}
+                                  onClick={() => setReorderUrgencyFilter('all')}
+                                >
+                                  සියල්ල ({brandFiltered.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`ai-filter-btn critical ${reorderUrgencyFilter === 'critical' ? 'active' : ''}`}
+                                  onClick={() => setReorderUrgencyFilter('critical')}
+                                >
+                                  🔴 හදිසි ≤ දින 3 ({catCriticalCount})
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`ai-filter-btn warning ${reorderUrgencyFilter === 'warning' ? 'active' : ''}`}
+                                  onClick={() => setReorderUrgencyFilter('warning')}
+                                >
+                                  🟠 අවදානම් ≤ දින 7 ({catCriticalCount + catWarningCount})
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="ai-controls-card">
+                              {/* Category Filter Bar */}
+                              {reorderCategories.length > 1 && (
+                                <div className="ai-filter-row">
+                                  <span className="ai-row-label">📂 කාණ්ඩය:</span>
+                                  <div className="ai-category-bar">
+                                    {reorderCategories.map(cat => {
+                                      const count = cat === 'සියල්ල'
+                                        ? reorderReport.predictions.length
+                                        : reorderReport.predictions.filter(p => (p.category || '').trim() === cat).length;
+                                      return (
+                                        <button
+                                          key={cat}
+                                          type="button"
+                                          className={`ai-cat-pill ${reorderCategoryFilter === cat ? 'active' : ''}`}
+                                          onClick={() => {
+                                            setReorderCategoryFilter(cat);
+                                            setReorderBrandFilter('all');
+                                          }}
+                                        >
+                                          <span>{cat}</span>
+                                          <span className="ai-cat-count">{count}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Brand / Sub-group Filter & Search */}
+                              <div className="ai-brand-search-row">
+                                <div className="ai-reorder-search-wrap">
+                                  <FiSearch className="ai-search-icon" />
+                                  <input
+                                    type="text"
+                                    className="ai-reorder-search-input"
+                                    placeholder="Item No (#), වර්ගය හෝ Brand සොයන්න (උදා: #12, මන්චි, මැලිබන්)..."
+                                    value={reorderSearch}
+                                    onChange={(e) => setReorderSearch(e.target.value)}
+                                  />
+                                  {reorderSearch && (
+                                    <button
+                                      type="button"
+                                      className="ai-search-clear"
+                                      onClick={() => setReorderSearch('')}
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </div>
+                                {brandGroups.length > 0 && (
+                                  <div className="ai-filter-row">
+                                    <span className="ai-row-label">🏷️ Brand:</span>
+                                    <div className="ai-brand-pills">
+                                      <button
+                                        type="button"
+                                        className={`ai-brand-pill ${reorderBrandFilter === 'all' ? 'active' : ''}`}
+                                        onClick={() => setReorderBrandFilter('all')}
+                                      >
+                                        සියලු Brand ({categoryFiltered.length})
+                                      </button>
+                                      {brandGroups.map(bg => (
+                                        <button
+                                          key={bg.key}
+                                          type="button"
+                                          className={`ai-brand-pill ${reorderBrandFilter === bg.key ? 'active' : ''}`}
+                                          onClick={() => setReorderBrandFilter(reorderBrandFilter === bg.key ? 'all' : bg.key)}
+                                        >
+                                          <span>{bg.label}</span>
+                                          <span className="ai-cat-count">{bg.count}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {visiblePredictions.length === 0 ? (
+                              <div className="ai-reorder-empty">
+                                ✅ තෝරාගත් කාණ්ඩය යටතේ හදිසි තොග හිඟයක් පුරෝකථනය වී නොමැත.
+                              </div>
+                            ) : (
+                              <div className="ai-reorder-list">
+                                {visiblePredictions.map(pred => (
+                                  <div key={pred.id} className={`ai-reorder-item ${pred.urgency}`}>
+                                    <div className="ai-reorder-main">
+                                      <div className="ai-reorder-headline">
+                                        <span className="ai-item-no-badge">#{pred.itemNo || '-'}</span>
+                                        <span className={`ai-urgency-pill ${pred.urgency}`}>
+                                          {pred.daysRemaining === 0
+                                            ? '🚫 තොග අවසන්'
+                                            : `⏳ තව දින ${pred.daysRemaining}කින් අවසන්`}
+                                        </span>
+                                        {pred.category && (
+                                          <span className="ai-item-cat-tag">{pred.category}</span>
+                                        )}
+                                        <span className="ai-reorder-msg">{pred.message}</span>
+                                      </div>
+                                      <div className="ai-reorder-meta">
+                                        <span>📦 දැනට තොගය: <strong>{pred.stock % 1 === 0 ? pred.stock : pred.stock.toFixed(2)} {pred.unitShort}</strong></span>
+                                        <span>•</span>
+                                        <span>⚡ දෛනික විකුණුම් වේගය: <strong>{pred.dailyVelocity.toFixed(1)} {pred.unitShort}/දිනකට</strong></span>
+                                        <span>•</span>
+                                        <span>📊 දින 14 විකුණුම්: <strong>{pred.sold14 % 1 === 0 ? pred.sold14 : pred.sold14.toFixed(2)} {pred.unitShort}</strong></span>
+                                      </div>
+                                    </div>
+
+                                    <div className="ai-reorder-action-box">
+                                      <div className="ai-order-qty-label">යෝජිත ඇණවුම</div>
+                                      <div className="ai-order-qty-value">
+                                        {pred.unitLabel} {pred.suggestedOrderQty}
+                                      </div>
+                                      {pred.estimatedOrderCost > 0 && (
+                                        <div className="ai-order-cost">
+                                          ~Rs. {Math.round(pred.estimatedOrderCost).toLocaleString('en-LK')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
                   </div>
                 ) : activeTab === 'daily' ? (
                   <div className="daily-report-section" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                     <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                          📅 දිනය තෝරන්න:
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
-                          <FiCalendar style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }}/>
-                          <input 
-                            type="date"
-                            value={selectedDailyDate}
-                            onChange={(e) => setSelectedDailyDate(e.target.value)}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
-                          />
-                        </div>
-                        <Button 
-                          onClick={() => generateFullSystemExcel('daily', selectedDailyDate)} 
-                          variant="secondary" 
-                          icon={<FiDownload />} 
-                          size="sm"
-                          disabled={genLoading}
-                          style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)', fontWeight: 700 }}
-                        >
-                          {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම දිනට Excel ලබාගන්න'}
-                        </Button>
-                     </div>
-                     <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>දෛනික විකුණුම්</div>
-                         <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {dailyTotalSales.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>දෛනික ලාභය</div>
-                         <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {dailyTotalProfit.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>ගනුදෙනු</div>
-                         <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredDailyTxns.length}</div>
-                       </div>
-                     </div>
-                     <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
-                     <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
-                       {filteredDailyTxns.length > 0 ? (
-                         filteredDailyTxns.map(txn => renderTxnDetailRow(txn))
-                       ) : (
-                         <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම දිනට ({selectedDailyDate}) ගනුදෙනු හමු නොවීය</div>
-                       )}
-                     </div>
+                    <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                        📅 දිනය තෝරන්න:
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
+                        <FiCalendar style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }} />
+                        <input
+                          type="date"
+                          value={selectedDailyDate}
+                          onChange={(e) => setSelectedDailyDate(e.target.value)}
+                          style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
+                        />
+                      </div>
+                      <Button
+                        onClick={() => generateFullSystemExcel('daily', selectedDailyDate)}
+                        variant="secondary"
+                        icon={<FiDownload />}
+                        size="sm"
+                        disabled={genLoading}
+                        style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)', fontWeight: 700 }}
+                      >
+                        {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම දිනට Excel ලබාගන්න'}
+                      </Button>
+                    </div>
+                    <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>දෛනික විකුණුම්</div>
+                        <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {dailyTotalSales.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>දෛනික ලාභය</div>
+                        <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {dailyTotalProfit.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>ගනුදෙනු</div>
+                        <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredDailyTxns.length}</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
+                    <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
+                      {filteredDailyTxns.length > 0 ? (
+                        filteredDailyTxns.map(txn => renderTxnDetailRow(txn))
+                      ) : (
+                        <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම දිනට ({selectedDailyDate}) ගනුදෙනු හමු නොවීය</div>
+                      )}
+                    </div>
                   </div>
                 ) : activeTab === 'monthly' ? (
                   <div className="monthly-report-section" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                     <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                          📅 මාසය තෝරන්න:
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
-                          <FiCalendar style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }}/>
-                          <input 
-                            type="month"
-                            value={selectedMonthDate}
-                            onChange={(e) => setSelectedMonthDate(e.target.value)}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
-                          />
-                        </div>
-                        <Button 
-                          onClick={() => generateFullSystemExcel('monthly', selectedMonthDate)} 
-                          variant="secondary" 
-                          icon={<FiDownload />} 
-                          size="sm"
-                          disabled={genLoading}
-                          style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', borderColor: 'rgba(59, 130, 246, 0.3)', fontWeight: 700 }}
-                        >
-                          {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම මාසයට Excel ලබාගන්න'}
-                        </Button>
-                     </div>
-                     <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>මාසික විකුණුම්</div>
-                         <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {monthlyTotalSales.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>මාසික ලාභය</div>
-                         <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {monthlyTotalProfit.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
-                         <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>ගනුදෙනු</div>
-                         <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredMonthlyTxns.length}</div>
-                       </div>
-                     </div>
-                     <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
-                     <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
-                       {filteredMonthlyTxns.length > 0 ? (
-                         filteredMonthlyTxns.map(txn => renderTxnDetailRow(txn))
-                       ) : (
-                         <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම මාසයට ({selectedMonthDate}) ගනුදෙනු හමු නොවීය</div>
-                       )}
-                     </div>
+                    <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                        📅 මාසය තෝරන්න:
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
+                        <FiCalendar style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }} />
+                        <input
+                          type="month"
+                          value={selectedMonthDate}
+                          onChange={(e) => setSelectedMonthDate(e.target.value)}
+                          style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
+                        />
+                      </div>
+                      <Button
+                        onClick={() => generateFullSystemExcel('monthly', selectedMonthDate)}
+                        variant="secondary"
+                        icon={<FiDownload />}
+                        size="sm"
+                        disabled={genLoading}
+                        style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', borderColor: 'rgba(59, 130, 246, 0.3)', fontWeight: 700 }}
+                      >
+                        {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම මාසයට Excel ලබාගන්න'}
+                      </Button>
+                    </div>
+                    <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>මාසික විකුණුම්</div>
+                        <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {monthlyTotalSales.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>මාසික ලාභය</div>
+                        <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {monthlyTotalProfit.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
+                        <div style={{ color: '#64748b', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>ගනුදෙනු</div>
+                        <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredMonthlyTxns.length}</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
+                    <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
+                      {filteredMonthlyTxns.length > 0 ? (
+                        filteredMonthlyTxns.map(txn => renderTxnDetailRow(txn))
+                      ) : (
+                        <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම මාසයට ({selectedMonthDate}) ගනුදෙනු හමු නොවීය</div>
+                      )}
+                    </div>
                   </div>
                 ) : activeTab === 'yearly' ? (
                   <div className="yearly-report-section" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                     <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                          📅 වර්ෂය තෝරන්න:
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
-                          <FiBarChart2 style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }}/>
-                          <select 
-                            value={selectedYear}
-                            onChange={(e) => setSelectedYear(e.target.value)}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
-                          >
-                            {availableYears.map(yr => (
-                              <option key={yr} value={String(yr)} style={{ background: 'var(--bg-card, #ffffff)', color: 'var(--text-primary, #0f172a)' }}>{yr} වර්ෂය</option>
-                            ))}
-                          </select>
-                        </div>
-                        <Button 
-                          onClick={() => generateFullSystemExcel('yearly', selectedYear)} 
-                          variant="secondary" 
-                          icon={<FiDownload />} 
-                          size="sm"
-                          disabled={genLoading}
-                          style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#a855f7', borderColor: 'rgba(168, 85, 247, 0.3)', fontWeight: 700 }}
+                    <div className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                        📅 වර්ෂය තෝරන්න:
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.3)', background: 'var(--bg-secondary, rgba(255,255,255,0.05))', flex: 1, minWidth: '180px' }}>
+                        <FiBarChart2 style={{ marginRight: 10, color: '#3b82f6', fontSize: '18px' }} />
+                        <select
+                          value={selectedYear}
+                          onChange={(e) => setSelectedYear(e.target.value)}
+                          style={{ background: 'transparent', border: 'none', color: 'var(--text-primary, #0f172a)', width: '100%', outline: 'none', fontSize: '15px', fontWeight: '500' }}
                         >
-                          {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම වර්ෂයට Excel ලබාගන්න'}
-                        </Button>
-                     </div>
-                     <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                         <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>වාර්ෂික විකුණුම්</div>
-                         <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {yearlyTotalSales.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
-                         <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>වාර්ෂික ලාභය</div>
-                         <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {yearlyTotalProfit.toFixed(2)}</div>
-                       </div>
-                       <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
-                         <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>ගනුදෙනු</div>
-                         <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredYearlyTxns.length}</div>
-                       </div>
-                     </div>
-                     <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
-                     <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
-                       {filteredYearlyTxns.length > 0 ? (
-                         filteredYearlyTxns.map(txn => renderTxnDetailRow(txn))
-                       ) : (
-                         <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම වර්ෂයට ගනුදෙනු හමු නොවීය</div>
-                       )}
-                     </div>
+                          {availableYears.map(yr => (
+                            <option key={yr} value={String(yr)} style={{ background: 'var(--bg-card, #ffffff)', color: 'var(--text-primary, #0f172a)' }}>{yr} වර්ෂය</option>
+                          ))}
+                        </select>
+                      </div>
+                      <Button
+                        onClick={() => generateFullSystemExcel('yearly', selectedYear)}
+                        variant="secondary"
+                        icon={<FiDownload />}
+                        size="sm"
+                        disabled={genLoading}
+                        style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#a855f7', borderColor: 'rgba(168, 85, 247, 0.3)', fontWeight: 700 }}
+                      >
+                        {genLoading ? 'ජනනය වෙමින්...' : '📥 මෙම වර්ෂයට Excel ලබාගන්න'}
+                      </Button>
+                    </div>
+                    <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(16, 185, 129, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                        <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>වාර්ෂික විකුණුම්</div>
+                        <div style={{ color: '#10b981', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {yearlyTotalSales.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(59, 130, 246, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
+                        <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>වාර්ෂික ලාභය</div>
+                        <div style={{ color: '#3b82f6', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>Rs. {yearlyTotalProfit.toFixed(2)}</div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: '140px', background: 'rgba(168, 85, 247, 0.1)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(168, 85, 247, 0.2)' }}>
+                        <div style={{ color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>ගනුදෙනු</div>
+                        <div style={{ color: '#a855f7', fontSize: '22px', fontWeight: 'bold', marginTop: '4px' }}>{filteredYearlyTxns.length}</div>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>ගනුදෙනු ලැයිස්තුව — ක්ලික් කර විස්තර බලන්න</div>
+                    <div style={{ overflowY: 'auto', flex: 1, maxHeight: '400px' }}>
+                      {filteredYearlyTxns.length > 0 ? (
+                        filteredYearlyTxns.map(txn => renderTxnDetailRow(txn))
+                      ) : (
+                        <div className="empty-state-sm" style={{ padding: '40px 20px', textAlign: 'center' }}>මෙම වර්ෂයට ගනුදෙනු හමු නොවීය</div>
+                      )}
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -2413,7 +2514,7 @@ export default function Reports() {
                         <div className="txn-amount">
                           Rs. {Number(txn.total).toFixed(2)}
                         </div>
-                        <button 
+                        <button
                           type="button"
                           className="mini-view-bill-btn"
                           title="බිල්පත බලන්න (View Bill)"
@@ -2452,7 +2553,7 @@ export default function Reports() {
                     recentTxns.map(txn => (
                       <tr key={txn.id}>
                         <td className="bill-no-cell">
-                          {txn.billNumber 
+                          {txn.billNumber
                             ? <span className="bill-no-badge">#{String(txn.billNumber).padStart(6, '0')}</span>
                             : <span className="bill-no-na">N/A</span>
                           }
@@ -2468,18 +2569,18 @@ export default function Reports() {
                         <td className="font-bold">Rs. {Number(txn.total).toFixed(2)}</td>
                         <td>
                           <div className="table-action-btn-group">
-                            <button 
+                            <button
                               type="button"
-                              className="btn-action-view" 
-                              title="බිල්පත බලන්න (View Bill)" 
+                              className="btn-action-view"
+                              title="බිල්පත බලන්න (View Bill)"
                               onClick={() => setViewingBillTxn(txn)}
                             >
                               <FiEye /> Bill
                             </button>
-                            <button 
+                            <button
                               type="button"
-                              className="btn-action-print" 
-                              title="මුද්‍රණය කරන්න (Print Receipt)" 
+                              className="btn-action-print"
+                              title="මුද්‍රණය කරන්න (Print Receipt)"
                               onClick={() => generateBillPDF(txn)}
                             >
                               <FiPrinter /> Print

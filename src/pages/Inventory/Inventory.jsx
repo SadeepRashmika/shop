@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { db } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { getNow } from '../../services/timeService';
-import { computeReorderPredictions } from '../../services/aiForecastService';
+import { computeReorderPredictions, extractBrandGroups, matchesBrandOrQuery } from '../../services/aiForecastService';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
@@ -44,7 +44,7 @@ const compressImage = (file, maxWidth = 300, maxHeight = 300, quality = 0.5) => 
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
-        
+
         // Use white background for JPEG (no transparency)
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
@@ -92,21 +92,27 @@ export default function Inventory() {
   const [search, setSearch] = useState('');
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [showReorderOnly, setShowReorderOnly] = useState(false);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('සියල්ල');
+  const [selectedBrandFilter, setSelectedBrandFilter] = useState('all');
   const [aiBannerDismissed, setAiBannerDismissed] = useState(false);
+  const [showAllAiBanner, setShowAllAiBanner] = useState(true);
+  const [aiBannerCategory, setAiBannerCategory] = useState('සියල්ල');
+  const [aiBannerBrand, setAiBannerBrand] = useState('all');
+  const [aiBannerSearch, setAiBannerSearch] = useState('');
   const [favoriteItemIds, setFavoriteItemIds] = useState(() => {
     try {
       const saved = localStorage.getItem('smartpos_favorites');
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
-  
+
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [modalError, setModalError] = useState('');
   const [compressionInfo, setCompressionInfo] = useState(null); // { original, compressed, savings }
   const [isCompressing, setIsCompressing] = useState(false);
-  
+
   // Barcode scanner state
   const [scannerReady, setScannerReady] = useState(false);
   const barcodeInputRef = useRef(null);
@@ -213,9 +219,9 @@ export default function Inventory() {
     });
     const nextNo = maxNo + 1;
 
-    setFormData({ 
-      id: '', itemNo: nextNo, name: '', category: 'වී කෙටීම', itemType: 'non-weighed', purchasePrice: '', markedPrice: '', sellPrice: '', stock: '', description: '', 
-      imageUrl: '', imageFile: null, compressedFile: null, barcode: '', isEdit: false 
+    setFormData({
+      id: '', itemNo: nextNo, name: '', category: 'වී කෙටීම', itemType: 'non-weighed', purchasePrice: '', markedPrice: '', sellPrice: '', stock: '', description: '',
+      imageUrl: '', imageFile: null, compressedFile: null, barcode: '', isEdit: false
     });
     setModalError('');
     setCompressionInfo(null);
@@ -224,12 +230,12 @@ export default function Inventory() {
   };
 
   const handleOpenEdit = (item) => {
-    setFormData({ 
-      id: item.id, itemNo: item.itemNo || '', name: item.name, category: item.category, 
+    setFormData({
+      id: item.id, itemNo: item.itemNo || '', name: item.name, category: item.category,
       itemType: item.itemType || 'non-weighed',
-      purchasePrice: item.purchasePrice || '', markedPrice: item.markedPrice || '', sellPrice: item.sellPrice || item.price || '', 
-      stock: item.stock, description: item.description, 
-      imageUrl: item.imageUrl || '', imageFile: null, compressedFile: null, barcode: item.barcode || '', isEdit: true 
+      purchasePrice: item.purchasePrice || '', markedPrice: item.markedPrice || '', sellPrice: item.sellPrice || item.price || '',
+      stock: item.stock, description: item.description,
+      imageUrl: item.imageUrl || '', imageFile: null, compressedFile: null, barcode: item.barcode || '', isEdit: true
     });
     setModalError('');
     setCompressionInfo(null);
@@ -396,6 +402,7 @@ export default function Inventory() {
         stock: updatedStock,
         updatedAt: serverTimestamp()
       });
+      setItems(prev => prev.map(i => (i.id === stockItem.id ? { ...i, stock: updatedStock } : i)));
       setIsStockModalOpen(false);
       fetchItems();
     } catch (err) {
@@ -407,24 +414,24 @@ export default function Inventory() {
   };
 
   const fileInputRef = useRef(null);
-  
+
   const handlePickFile = () => {
     fileInputRef.current?.click();
   };
-  
+
   const handleImageChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
       setFormData(prev => ({ ...prev, imageFile: file, compressedFile: null }));
       setIsCompressing(true);
       setCompressionInfo(null);
-      
+
       try {
         const compressed = await compressImage(file, 300, 300, 0.5);
         const originalSize = file.size;
         const compressedSize = compressed.size;
         const savings = Math.round((1 - compressedSize / originalSize) * 100);
-        
+
         setCompressionInfo({
           original: formatFileSize(originalSize),
           compressed: formatFileSize(compressedSize),
@@ -481,9 +488,9 @@ export default function Inventory() {
       const finalBarcode = rawBarcode || `ITM${itemNumber}`;
 
       // Check if barcode is already used by another item
-      const duplicateBarcode = items.find(i => 
-        i.barcode && 
-        i.barcode.trim().toLowerCase() === finalBarcode.toLowerCase() && 
+      const duplicateBarcode = items.find(i =>
+        i.barcode &&
+        i.barcode.trim().toLowerCase() === finalBarcode.toLowerCase() &&
         i.id !== formData.id
       );
       if (duplicateBarcode) {
@@ -541,7 +548,7 @@ export default function Inventory() {
     setFavoriteItemIds(updatedFavs);
     try {
       localStorage.setItem('smartpos_favorites', JSON.stringify(updatedFavs));
-    } catch (e) {}
+    } catch (e) { }
 
     setItems(prevItems =>
       prevItems.map(i => (i.id === itemId ? { ...i, isFavorite: nextFav } : i))
@@ -561,33 +568,64 @@ export default function Inventory() {
     return computeReorderPredictions(items, recentTxns, getNow());
   }, [items, recentTxns]);
 
-  const urgentReorderList = useMemo(() => {
-    return reorderReport.predictions.filter(p => p.urgency === 'critical' || p.urgency === 'warning');
-  }, [reorderReport]);
+  const allReorderList = reorderReport.predictions;
 
-  const filteredItems = items.filter(item => {
-    const isFav = favoriteItemIds.includes(item.id) || Boolean(item.isFavorite);
-    if (showFavoritesOnly && !isFav) return false;
-    if (showReorderOnly) {
-      const pred = reorderReport.byItemId[item.id];
-      if (!pred || pred.urgency === 'healthy') return false;
-    }
-    if (!search.trim()) return true;
+  const inventoryCategories = useMemo(() => {
+    return ['සියල්ල', ...Array.from(new Set(items.map(i => (i.category || '').trim()).filter(Boolean)))];
+  }, [items]);
+
+  const inventoryCategoryItems = useMemo(() => {
+    if (selectedCategoryFilter === 'සියල්ල') return items;
+    return items.filter(i => (i.category || '').trim() === selectedCategoryFilter);
+  }, [items, selectedCategoryFilter]);
+
+  const inventoryBrandGroups = useMemo(() => {
+    return extractBrandGroups(inventoryCategoryItems);
+  }, [inventoryCategoryItems]);
+
+  const filteredItems = useMemo(() => {
     const s = search.toLowerCase().trim();
-    const cleanS = s.replace('#', '').replace('itm', '').replace('item', '').replace('no', '').trim();
+    const isExplicitItemNo = /^(?:#|itm|item|no\.?\s*)\d+$/i.test(s);
+    const isShortDigits = /^\d{1,4}$/.test(s);
+    const cleanS = s.replace(/^(?:#|itm|item|no\.?\s*)/i, '').trim();
 
-    return (
-      item.name?.toLowerCase().includes(s) ||
-      item.category?.toLowerCase().includes(s) ||
-      item.barcode?.toLowerCase().includes(s) ||
-      (item.itemNo !== undefined && item.itemNo !== null && (
-        item.itemNo.toString() === cleanS ||
-        item.itemNo.toString().includes(cleanS) ||
-        `#${item.itemNo}`.includes(s) ||
-        `itm${item.itemNo}`.includes(s)
-      ))
+    const baseList = inventoryCategoryItems.filter(item => {
+      const isFav = favoriteItemIds.includes(item.id) || Boolean(item.isFavorite);
+      if (showFavoritesOnly && !isFav) return false;
+      if (!matchesBrandOrQuery(item, selectedBrandFilter, '', inventoryBrandGroups)) return false;
+      if (showReorderOnly) {
+        const pred = reorderReport.byItemId[item.id];
+        if (!pred || pred.urgency === 'healthy') return false;
+      }
+      return true;
+    });
+
+    if (!s) return baseList;
+
+    if (isExplicitItemNo) {
+      return baseList.filter(item =>
+        (item.itemNo !== undefined && item.itemNo !== null && String(item.itemNo) === cleanS) ||
+        (item.barcode && item.barcode.toLowerCase() === s)
+      );
+    }
+
+    if (isShortDigits) {
+      const exactNoMatches = baseList.filter(item =>
+        (item.itemNo !== undefined && item.itemNo !== null && String(item.itemNo) === s) ||
+        (item.barcode && item.barcode.toLowerCase() === s)
+      );
+      if (exactNoMatches.length > 0) return exactNoMatches;
+
+      // Fallback only if no item has that itemNo: match whole numeric word/size in name (e.g. "400" -> "400g")
+      const wordRegex = new RegExp(`(?:^|\\s)${s}(?:g|kg|ml|l|\\s|$)`, 'i');
+      return baseList.filter(item => wordRegex.test(item.name || ''));
+    }
+
+    return baseList.filter(item =>
+      matchesBrandOrQuery(item, 'all', s, inventoryBrandGroups) ||
+      (item.barcode && item.barcode.toLowerCase().includes(s))
     );
-  });
+  }, [inventoryCategoryItems, favoriteItemIds, showFavoritesOnly, selectedBrandFilter, inventoryBrandGroups, showReorderOnly, reorderReport, search]);
 
   const favoriteCount = items.filter(item => favoriteItemIds.includes(item.id) || Boolean(item.isFavorite)).length;
 
@@ -600,12 +638,12 @@ export default function Inventory() {
           <div className="inventory-summary-badges mt-3" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
             {/* Total Items Count Badge */}
             <div style={{
-              background: 'rgba(59, 130, 246, 0.12)', 
-              padding: '9px 15px', 
-              borderRadius: '10px', 
-              border: '1.5px solid rgba(59, 130, 246, 0.35)', 
-              display: 'inline-flex', 
-              alignItems: 'center', 
+              background: 'rgba(59, 130, 246, 0.12)',
+              padding: '9px 15px',
+              borderRadius: '10px',
+              border: '1.5px solid rgba(59, 130, 246, 0.35)',
+              display: 'inline-flex',
+              alignItems: 'center',
               gap: '8px'
             }}>
               <FiPackage style={{ color: '#2563eb', fontSize: '19px' }} />
@@ -647,12 +685,12 @@ export default function Inventory() {
             {/* Total Inventory Value Badge (for Owner) */}
             {isOwner && (
               <div style={{
-                background: 'rgba(139, 92, 246, 0.12)', 
-                padding: '9px 15px', 
-                borderRadius: '10px', 
-                border: '1.5px solid rgba(139, 92, 246, 0.35)', 
-                display: 'inline-flex', 
-                alignItems: 'center', 
+                background: 'rgba(139, 92, 246, 0.12)',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                border: '1.5px solid rgba(139, 92, 246, 0.35)',
+                display: 'inline-flex',
+                alignItems: 'center',
                 gap: '8px'
               }}>
                 <FiDollarSign style={{ color: '#7c3aed', fontSize: '19px' }} />
@@ -670,60 +708,231 @@ export default function Inventory() {
       </div>
 
       {/* AI Reorder Alerts Banner */}
-      {!aiBannerDismissed && urgentReorderList.length > 0 && (
-        <div className="inv-ai-banner">
-          <button
-            type="button"
-            className="inv-ai-dismiss"
-            onClick={() => setAiBannerDismissed(true)}
-            title="වසන්න"
-          >
-            <FiX size={16} />
-          </button>
-          <div className="inv-ai-banner-header">
-            <span className="inv-ai-banner-badge">
-              <FiAlertTriangle /> AI Reorder Prediction ({urgentReorderList.length})
-            </span>
-            <span className="inv-ai-banner-sub">
-              විකුණුම් වේගය අනුව ඉදිරි දින 7 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ (තොග Update කිරීමට කාඩ්පත ක්ලික් කරන්න)
-            </span>
-          </div>
-          <div className="inv-ai-cards">
-            {urgentReorderList.slice(0, 6).map(pred => {
-              const matchedItem = items.find(i => i.id === pred.id);
-              return (
-                <div
-                  key={pred.id}
-                  className={`inv-ai-card ${pred.urgency}`}
-                  onClick={() => matchedItem && handleOpenStockUpdate(matchedItem)}
-                  title="තොග Update කිරීමට ක්ලික් කරන්න"
-                >
-                  <div className="inv-ai-card-top">
-                    <span className="inv-ai-card-days">
-                      {pred.daysRemaining === 0 ? '🚫 තොග අවසන්' : `⏳ දින ${pred.daysRemaining}කින් අවසන්`}
-                    </span>
-                    <span className="inv-ai-card-order">+{pred.unitLabel} {pred.suggestedOrderQty}</span>
-                  </div>
-                  <div className="inv-ai-card-msg">{pred.message}</div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {!aiBannerDismissed && allReorderList.length > 0 && (() => {
+        const aiBannerCategories = ['සියල්ල', ...Array.from(new Set(allReorderList.map(p => (p.category || '').trim()).filter(Boolean)))];
+        const catAiList = aiBannerCategory === 'සියල්ල'
+          ? allReorderList
+          : allReorderList.filter(p => (p.category || '').trim() === aiBannerCategory);
 
-      <div className="inventory-toolbar glass-card">
+        const aiBrandGroups = extractBrandGroups(catAiList);
+        const filteredAiList = catAiList.filter(p =>
+          matchesBrandOrQuery(p, aiBannerBrand, aiBannerSearch, aiBrandGroups)
+        );
+
+        return (
+          <div className="inv-ai-banner">
+            <button
+              type="button"
+              className="inv-ai-dismiss"
+              onClick={() => setAiBannerDismissed(true)}
+              title="වසන්න"
+            >
+              <FiX size={16} />
+            </button>
+            <div className="inv-ai-banner-header">
+              <span className="inv-ai-banner-badge">
+                <FiAlertTriangle /> AI Reorder Prediction ({filteredAiList.length})
+              </span>
+              <span className="inv-ai-banner-sub">
+                විකුණුම් වේගය අනුව ඉදිරි දින 14 ඇතුළත තොග අවසන් විය හැකි භාණ්ඩ (තොග Update කිරීමට කාඩ්පත ක්ලික් කරන්න)
+              </span>
+              {filteredAiList.length > 6 && (
+                <button
+                  type="button"
+                  className="inv-ai-toggle-all"
+                  onClick={() => setShowAllAiBanner(prev => !prev)}
+                >
+                  {showAllAiBanner ? 'අඩුවෙන් පෙන්වන්න' : `සියල්ල පෙන්වන්න (${filteredAiList.length})`}
+                </button>
+              )}
+            </div>
+
+            <div className="inv-ai-controls-box">
+              {aiBannerCategories.length > 1 && (
+                <div className="inv-ai-filter-row">
+                  <span className="inv-ai-row-label">📂 කාණ්ඩය:</span>
+                  <div className="inv-ai-cat-bar">
+                    {aiBannerCategories.map(cat => {
+                      const count = cat === 'සියල්ල'
+                        ? allReorderList.length
+                        : allReorderList.filter(p => (p.category || '').trim() === cat).length;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          className={`inv-ai-cat-pill ${aiBannerCategory === cat ? 'active' : ''}`}
+                          onClick={() => {
+                            setAiBannerCategory(cat);
+                            setAiBannerBrand('all');
+                          }}
+                        >
+                          <span>{cat}</span>
+                          <span className="inv-ai-cat-count">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Brand Filter & Search inside AI Banner */}
+              <div className="inv-ai-brand-row">
+                <div className="inv-ai-search-box">
+                  <FiSearch size={15} />
+                  <input
+                    type="text"
+                    placeholder="Item No (#), Brand හෝ නම සොයන්න (උදා: #12, මන්චි, මැලිබන්)..."
+                    value={aiBannerSearch}
+                    onChange={(e) => setAiBannerSearch(e.target.value)}
+                  />
+                  {aiBannerSearch && (
+                    <button type="button" onClick={() => setAiBannerSearch('')}>✕</button>
+                  )}
+                </div>
+                {aiBrandGroups.length > 0 && (
+                  <div className="inv-ai-filter-row">
+                    <span className="inv-ai-row-label">🏷️ Brand:</span>
+                    <div className="inv-ai-brand-pills">
+                      <button
+                        type="button"
+                        className={`inv-brand-pill ${aiBannerBrand === 'all' ? 'active' : ''}`}
+                        onClick={() => setAiBannerBrand('all')}
+                      >
+                        සියලු Brand ({catAiList.length})
+                      </button>
+                      {aiBrandGroups.map(bg => (
+                        <button
+                          key={bg.key}
+                          type="button"
+                          className={`inv-brand-pill ${aiBannerBrand === bg.key ? 'active' : ''}`}
+                          onClick={() => setAiBannerBrand(aiBannerBrand === bg.key ? 'all' : bg.key)}
+                        >
+                          <span>{bg.label}</span>
+                          <span className="inv-ai-cat-count">{bg.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {filteredAiList.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '14px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                ගැළපෙන AI ඇණවුම් අවවාද හමු නොවීය.
+              </div>
+            ) : (
+              <div className={`inv-ai-cards ${showAllAiBanner ? 'expanded' : ''}`}>
+                {(showAllAiBanner ? filteredAiList : filteredAiList.slice(0, 6)).map(pred => {
+                  const matchedItem = items.find(i => i.id === pred.id);
+                  return (
+                    <div
+                      key={pred.id}
+                      className={`inv-ai-card ${pred.urgency}`}
+                      onClick={() => matchedItem && handleOpenStockUpdate(matchedItem)}
+                      title="තොග Update කිරීමට ක්ලික් කරන්න"
+                    >
+                      <div className="inv-ai-card-top">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span className="inv-ai-card-no">#{pred.itemNo || '-'}</span>
+                          <span className="inv-ai-card-days">
+                            {pred.daysRemaining === 0 ? '🚫 තොග අවසන්' : `⏳ දින ${pred.daysRemaining}කින් අවසන්`}
+                          </span>
+                        </div>
+                        <span className="inv-ai-card-order">+{pred.unitLabel} {pred.suggestedOrderQty}</span>
+                      </div>
+                      <div className="inv-ai-card-msg">{pred.message}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      <div className="inventory-toolbar glass-card inv-toolbar-stacked">
         <div className="search-box">
           <FiSearch className="search-icon" />
-          <input 
+          <input
             ref={searchInputRef}
-            type="text" 
+            type="text"
             placeholder={t('inventory.search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="search-input"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              style={{
+                position: 'absolute',
+                right: '12px',
+                background: 'rgba(148, 163, 184, 0.2)',
+                border: 'none',
+                borderRadius: '50%',
+                width: '24px',
+                height: '24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'var(--text-secondary)',
+                fontSize: '13px',
+                fontWeight: 700
+              }}
+            >
+              ✕
+            </button>
+          )}
         </div>
+        {inventoryCategories.length > 1 && (
+          <div className="inv-toolbar-divider">
+            <span className="inv-ai-row-label">📂 කාණ්ඩය:</span>
+            <div className="inv-cat-filter-bar">
+              {inventoryCategories.map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`inv-cat-pill ${selectedCategoryFilter === cat ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedCategoryFilter(cat);
+                    setSelectedBrandFilter('all');
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {selectedCategoryFilter !== 'සියල්ල' && inventoryBrandGroups.length > 0 && (
+          <div className="inv-toolbar-divider">
+            <span className="inv-ai-row-label">🏷️ Brand:</span>
+            <div className="inv-ai-brand-pills">
+              <button
+                type="button"
+                className={`inv-brand-pill ${selectedBrandFilter === 'all' ? 'active' : ''}`}
+                onClick={() => setSelectedBrandFilter('all')}
+              >
+                සියලු Brand ({inventoryCategoryItems.length})
+              </button>
+              {inventoryBrandGroups.map(bg => (
+                <button
+                  key={bg.key}
+                  type="button"
+                  className={`inv-brand-pill ${selectedBrandFilter === bg.key ? 'active' : ''}`}
+                  onClick={() => setSelectedBrandFilter(selectedBrandFilter === bg.key ? 'all' : bg.key)}
+                >
+                  <span>{bg.label}</span>
+                  <span className="inv-ai-cat-count">{bg.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -746,111 +955,112 @@ export default function Inventory() {
                 filteredItems.map(item => {
                   const profit = item.profit !== undefined ? item.profit : ((item.sellPrice || item.price || 0) - (item.purchasePrice || 0));
                   const isFav = favoriteItemIds.includes(item.id) || Boolean(item.isFavorite);
-                  
+
                   return (
-                  <tr key={item.id}>
-                    <td className="font-bold" style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>#{item.itemNo || '-'}</td>
-                    <td>
-                      <div className="item-name-cell" style={{ gap: '18px' }}>
-                        {item.imageUrl ? (
-                          <img src={item.imageUrl} alt={item.name} className="item-thumbnail" />
-                        ) : (
-                          <div className="item-thumbnail-placeholder"><FiPackage /></div>
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <span className="font-bold d-block" style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px', lineHeight: 1.3 }}>
-                            {item.name}
-                          </span>
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                            <span className={`type-badge ${item.itemType === 'weighed' ? 'weighed' : 'non-weighed'}`}>
-                              {item.itemType === 'weighed' ? '⚖️ බර කිරන' : '📦 බර නොකිරන'}
+                    <tr key={item.id}>
+                      <td className="font-bold" style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>#{item.itemNo || '-'}</td>
+                      <td>
+                        <div className="item-name-cell" style={{ gap: '18px' }}>
+                          {item.imageUrl ? (
+                            <img src={item.imageUrl} alt={item.name} className="item-thumbnail" />
+                          ) : (
+                            <div className="item-thumbnail-placeholder"><FiPackage /></div>
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <span className="font-bold d-block" style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px', lineHeight: 1.3 }}>
+                              {item.name}
                             </span>
-                            {item.category && (
-                              <span className="category-badge">{item.category}</span>
-                            )}
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <span className={`type-badge ${item.itemType === 'weighed' ? 'weighed' : 'non-weighed'}`}>
+                                {item.itemType === 'weighed' ? '⚖️ බර කිරන' : '📦 බර නොකිරන'}
+                              </span>
+                              {item.category && (
+                                <span className="category-badge">{item.category}</span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <span style={{ fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)' }}>
-                          Rs. {Number(item.sellPrice || item.price || 0).toFixed(2)}
-                        </span>
-                        <span className="text-success" style={{ fontSize: '14px', fontWeight: 800 }}>
-                          ලාභය: +Rs. {profit.toFixed(2)}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div>
-                          <span className={`stock-badge ${item.stock <= 5 ? 'low-stock' : 'in-stock'}`} style={{ fontSize: '13.5px', fontWeight: 800 }}>
-                            {typeof item.stock === 'number' || !isNaN(Number(item.stock)) 
-                              ? (Number(item.stock) % 1 === 0 ? Number(item.stock) : Number(item.stock).toFixed(2)) 
-                              : (item.stock || 0)} {item.itemType === 'weighed' ? 'kg' : t('inventory.table.inStock')}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <span style={{ fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)' }}>
+                            Rs. {Number(item.sellPrice || item.price || 0).toFixed(2)}
+                          </span>
+                          <span className="text-success" style={{ fontSize: '14px', fontWeight: 800 }}>
+                            ලාභය: +Rs. {profit.toFixed(2)}
                           </span>
                         </div>
-                        <span className="font-bold text-primary" style={{ fontSize: '14.5px', fontWeight: 800 }}>
-                          අගය: Rs. {Number((item.stock || 0) * (item.sellPrice || item.price || 0)).toFixed(2)}
-                        </span>
-                        {reorderReport.byItemId[item.id] && reorderReport.byItemId[item.id].urgency !== 'healthy' && (
-                          <span className={`inv-row-ai-pill ${reorderReport.byItemId[item.id].urgency}`}>
-                            🤖 {reorderReport.byItemId[item.id].daysRemaining === 0
-                              ? 'තොග අවසන්'
-                              : `~දින ${reorderReport.byItemId[item.id].daysRemaining}න් ඉවරයි`} • ඇණවුම්: {reorderReport.byItemId[item.id].unitLabel} {reorderReport.byItemId[item.id].suggestedOrderQty}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div>
+                            <span className={`stock-badge ${item.stock <= 5 ? 'low-stock' : 'in-stock'}`} style={{ fontSize: '13.5px', fontWeight: 800 }}>
+                              {typeof item.stock === 'number' || !isNaN(Number(item.stock))
+                                ? (Number(item.stock) % 1 === 0 ? Number(item.stock) : Number(item.stock).toFixed(2))
+                                : (item.stock || 0)} {item.itemType === 'weighed' ? 'kg' : t('inventory.table.inStock')}
+                            </span>
+                          </div>
+                          <span className="font-bold text-primary" style={{ fontSize: '14.5px', fontWeight: 800 }}>
+                            අගය: Rs. {Number((item.stock || 0) * (item.sellPrice || item.price || 0)).toFixed(2)}
                           </span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <span className="barcode-text" style={{ fontWeight: 800, fontSize: '14.5px', color: 'var(--text-primary)' }}>
-                          {item.barcode || `ITM${item.itemNo || ''}`}
-                        </span>
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button 
-                            type="button" 
-                            className="inv-barcode-btn print"
-                            onClick={() => printBarcodeLabel(item)} 
-                            title="Print Barcode Label / Sticker"
+                          {reorderReport.byItemId[item.id] && reorderReport.byItemId[item.id].urgency !== 'healthy' && (
+                            <span className={`inv-row-ai-pill ${reorderReport.byItemId[item.id].urgency}`}>
+                              🤖 {reorderReport.byItemId[item.id].daysRemaining === 0
+                                ? 'තොග අවසන්'
+                                : `~දින ${reorderReport.byItemId[item.id].daysRemaining}න් ඉවරයි`} • ඇණවුම්: {reorderReport.byItemId[item.id].unitLabel} {reorderReport.byItemId[item.id].suggestedOrderQty}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <span className="barcode-text" style={{ fontWeight: 800, fontSize: '14.5px', color: 'var(--text-primary)' }}>
+                            {item.barcode || `ITM${item.itemNo || ''}`}
+                          </span>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              className="inv-barcode-btn print"
+                              onClick={() => printBarcodeLabel(item)}
+                              title="Print Barcode Label / Sticker"
+                            >
+                              <FiPrinter size={14} /> Print
+                            </button>
+                            <button
+                              type="button"
+                              className="inv-barcode-btn png"
+                              onClick={() => downloadBarcode(item.barcode || `ITM${item.itemNo || ''}`, item.name)}
+                              title="Download Barcode PNG Image"
+                            >
+                              <FiDownload size={14} /> PNG
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="action-buttons" style={{ justifyContent: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            className={`icon-btn inv-fav-btn ${isFav ? 'active' : ''}`}
+                            onClick={() => toggleFavorite(item)}
+                            title={isFav ? 'Favorites වලින් ඉවත් කරන්න' : 'Favorite ලෙස එක් කරන්න'}
                           >
-                            <FiPrinter size={14} /> Print
+                            <FiStar size={17} style={{ fill: isFav ? 'currentColor' : 'none' }} />
                           </button>
-                          <button 
-                            type="button" 
-                            className="inv-barcode-btn png"
-                            onClick={() => downloadBarcode(item.barcode || `ITM${item.itemNo || ''}`, item.name)} 
-                            title="Download Barcode PNG Image"
-                          >
-                            <FiDownload size={14} /> PNG
+                          <button className="icon-btn edit-btn inv-stock-btn" onClick={() => handleOpenStockUpdate(item)} title="Update Stock">
+                            <FiRefreshCw size={16} />
+                          </button>
+                          <button className="icon-btn edit-btn" onClick={() => handleOpenEdit(item)} title={t('common.edit')}>
+                            <FiEdit2 size={16} />
+                          </button>
+                          <button className="icon-btn delete-btn" onClick={() => handleDelete(item.id)} title={t('common.delete')}>
+                            <FiTrash2 size={16} />
                           </button>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="action-buttons" style={{ justifyContent: 'center', gap: '8px' }}>
-                        <button
-                          type="button"
-                          className={`icon-btn inv-fav-btn ${isFav ? 'active' : ''}`}
-                          onClick={() => toggleFavorite(item)}
-                          title={isFav ? 'Favorites වලින් ඉවත් කරන්න' : 'Favorite ලෙස එක් කරන්න'}
-                        >
-                          <FiStar size={17} style={{ fill: isFav ? 'currentColor' : 'none' }} />
-                        </button>
-                        <button className="icon-btn edit-btn inv-stock-btn" onClick={() => handleOpenStockUpdate(item)} title="Update Stock">
-                          <FiRefreshCw size={16} />
-                        </button>
-                        <button className="icon-btn edit-btn" onClick={() => handleOpenEdit(item)} title={t('common.edit')}>
-                          <FiEdit2 size={16} />
-                        </button>
-                        <button className="icon-btn delete-btn" onClick={() => handleDelete(item.id)} title={t('common.delete')}>
-                          <FiTrash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )}
+                      </td>
+                    </tr>
+                  )
+                }
                 )
               ) : (
                 <tr>
@@ -863,33 +1073,33 @@ export default function Inventory() {
       )}
 
       {/* Add/Edit Modal */}
-      <Modal 
-        isOpen={isModalOpen} 
+      <Modal
+        isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={formData.isEdit ? t('items.editItem') : t('items.addItem')}
       >
         <form onSubmit={handleSubmit} className="inventory-form">
           {modalError && <div className="modal-error">{modalError}</div>}
-          
+
           <div className="form-row">
             <Input
               id="inv-item-name"
               label={t('inventory.form.itemName')}
-              icon={<FiPackage/>}
+              icon={<FiPackage />}
               value={formData.name}
-              onChange={e => setFormData({...formData, name: e.target.value})}
+              onChange={e => setFormData({ ...formData, name: e.target.value })}
               required
               placeholder="e.g. Wireless Mouse"
             />
-            
+
             <div className="form-group">
               <label className="input-label">{t('inventory.form.category')}</label>
               <div className="input-wrapper">
                 <span className="input-icon"><FiTag /></span>
-                <select 
+                <select
                   className="ui-input select-with-icon"
-                  value={formData.category} 
-                  onChange={e => setFormData({...formData, category: e.target.value})}
+                  value={formData.category}
+                  onChange={e => setFormData({ ...formData, category: e.target.value })}
                 >
                   <option value="වී කෙටීම">වී කෙටීම</option>
                   <option value="පොල් කෙටීම">පොල් කෙටීම</option>
@@ -913,7 +1123,7 @@ export default function Inventory() {
               <button
                 type="button"
                 className={`type-toggle-btn ${formData.itemType === 'non-weighed' ? 'active' : ''}`}
-                onClick={() => setFormData({...formData, itemType: 'non-weighed'})}
+                onClick={() => setFormData({ ...formData, itemType: 'non-weighed' })}
               >
                 <span className="type-emoji">📦</span>
                 <span className="type-label-main">බර නොකිරන භාන්ඩ</span>
@@ -922,7 +1132,7 @@ export default function Inventory() {
               <button
                 type="button"
                 className={`type-toggle-btn ${formData.itemType === 'weighed' ? 'active' : ''}`}
-                onClick={() => setFormData({...formData, itemType: 'weighed'})}
+                onClick={() => setFormData({ ...formData, itemType: 'weighed' })}
               >
                 <span className="type-emoji">⚖️</span>
                 <span className="type-label-main">බර කිරන භාණ්ඩ</span>
@@ -930,33 +1140,33 @@ export default function Inventory() {
               </button>
             </div>
           </div>
-          
+
           <div className="form-row">
             <Input
               label={t('inventory.form.purchasePrice')}
-              icon={<FiDollarSign/>}
+              icon={<FiDollarSign />}
               type="number"
               step="0.01"
               value={formData.purchasePrice}
-              onChange={e => setFormData({...formData, purchasePrice: e.target.value})}
+              onChange={e => setFormData({ ...formData, purchasePrice: e.target.value })}
               placeholder="0.00"
             />
             <Input
               label="සඳහන් මිල (MRP - Optional)"
-              icon={<FiDollarSign/>}
+              icon={<FiDollarSign />}
               type="number"
               step="0.01"
               value={formData.markedPrice}
-              onChange={e => setFormData({...formData, markedPrice: e.target.value})}
+              onChange={e => setFormData({ ...formData, markedPrice: e.target.value })}
               placeholder={formData.sellPrice || "0.00"}
             />
             <Input
               label={t('inventory.form.sellPrice')}
-              icon={<FiDollarSign/>}
+              icon={<FiDollarSign />}
               type="number"
               step="0.01"
               value={formData.sellPrice}
-              onChange={e => setFormData({...formData, sellPrice: e.target.value})}
+              onChange={e => setFormData({ ...formData, sellPrice: e.target.value })}
               required
               placeholder="0.00"
             />
@@ -969,14 +1179,14 @@ export default function Inventory() {
                 Rs. {((Number(formData.sellPrice) || 0) - (Number(formData.purchasePrice) || 0)).toFixed(2)}
               </div>
             </div>
-            
+
             <Input
               label={formData.itemType === 'weighed' ? 'Initial Stock (kg)' : t('inventory.form.initialStock')}
-              icon={<FiPackage/>}
+              icon={<FiPackage />}
               type="number"
               step={formData.itemType === 'weighed' ? '0.01' : '1'}
               value={formData.stock}
-              onChange={e => setFormData({...formData, stock: e.target.value})}
+              onChange={e => setFormData({ ...formData, stock: e.target.value })}
               required
               placeholder={formData.itemType === 'weighed' ? '0.00 kg' : '0'}
             />
@@ -988,16 +1198,16 @@ export default function Inventory() {
               {t('inventory.form.productImage')}
               <span className="label-badge"><FiZap /> Low Space</span>
             </label>
-            
+
             <div className={`image-upload-area ${formData.imageFile || formData.imageUrl ? 'has-image' : ''}`} onClick={handlePickFile}>
-              <input 
-                type="file" 
+              <input
+                type="file"
                 ref={fileInputRef}
-                accept="image/*" 
+                accept="image/*"
                 onChange={handleImageChange}
                 className="file-input-hidden"
               />
-              
+
               {isCompressing ? (
                 <div className="compressing-indicator">
                   <div className="compress-spinner"></div>
@@ -1008,35 +1218,35 @@ export default function Inventory() {
                 <div className="file-upload-content">
                   <FiImage className="upload-icon" />
                   <span className="upload-text">
-                    {formData.imageFile 
-                      ? `${t('inventory.form.selected')} ${formData.imageFile.name}` 
-                      : formData.imageUrl 
-                        ? t('inventory.form.changeImage') 
+                    {formData.imageFile
+                      ? `${t('inventory.form.selected')} ${formData.imageFile.name}`
+                      : formData.imageUrl
+                        ? t('inventory.form.changeImage')
                         : t('inventory.form.selectImage')}
                   </span>
                   <span className="upload-hint">Images auto-compressed to save space (max ~50KB)</span>
                 </div>
               )}
-              
+
               {(formData.imageUrl || formData.imageFile) && (
                 <div className="preview-container">
-                    <img 
-                      src={formData.imageFile ? URL.createObjectURL(formData.compressedFile || formData.imageFile) : formData.imageUrl} 
-                      alt="Preview" 
-                      className="image-preview"
-                    />
-                    <button 
-                      type="button" 
-                      className="remove-image-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFormData({ ...formData, imageFile: null, compressedFile: null, imageUrl: '' });
-                        setCompressionInfo(null);
-                      }}
-                      title="Remove image"
-                    >
-                      ×
-                    </button>
+                  <img
+                    src={formData.imageFile ? URL.createObjectURL(formData.compressedFile || formData.imageFile) : formData.imageUrl}
+                    alt="Preview"
+                    className="image-preview"
+                  />
+                  <button
+                    type="button"
+                    className="remove-image-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFormData({ ...formData, imageFile: null, compressedFile: null, imageUrl: '' });
+                      setCompressionInfo(null);
+                    }}
+                    title="Remove image"
+                  >
+                    ×
+                  </button>
                 </div>
               )}
             </div>
@@ -1057,15 +1267,15 @@ export default function Inventory() {
             )}
           </div>
 
-            <div className="url-input-fallback">
-              <span className="divider-text">OR paste image link:</span>
-              <Input
-                placeholder="https://example.com/image.jpg"
-                value={formData.imageUrl}
-                onChange={e => setFormData({...formData, imageUrl: e.target.value, imageFile: null, compressedFile: null})}
-                icon={<FiSearch />}
-              />
-            </div>
+          <div className="url-input-fallback">
+            <span className="divider-text">OR paste image link:</span>
+            <Input
+              placeholder="https://example.com/image.jpg"
+              value={formData.imageUrl}
+              onChange={e => setFormData({ ...formData, imageUrl: e.target.value, imageFile: null, compressedFile: null })}
+              icon={<FiSearch />}
+            />
+          </div>
 
           {/* Barcode Section */}
           <div className="form-group">
@@ -1108,7 +1318,7 @@ export default function Inventory() {
                     className={`input-field has-icon${scannerReady ? ' barcode-scan-active' : ''}`}
                     placeholder={scannerReady ? '🔴 Scanning... / ස්කෑන් වෙමින්...' : 'Scan barcode or leave blank for auto-generate...'}
                     value={formData.barcode}
-                    onChange={e => setFormData({...formData, barcode: e.target.value})}
+                    onChange={e => setFormData({ ...formData, barcode: e.target.value })}
                     onKeyDown={handleBarcodeKeyDown}
                     onBlur={() => setScannerReady(false)}
                     onFocus={() => { if (barcodeInputRef.current === document.activeElement) setScannerReady(true); }}
@@ -1141,18 +1351,18 @@ export default function Inventory() {
             </div>
             {formData.barcode && (
               <div className="barcode-preview-area" style={{ marginTop: '10px', padding: '10px', background: '#ffffff', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border-color)' }}>
-                <canvas ref={el => { if (el && formData.barcode) { try { JsBarcode(el, formData.barcode, { format: "CODE128", height: 45, displayValue: true }); } catch(e) {} } }} />
+                <canvas ref={el => { if (el && formData.barcode) { try { JsBarcode(el, formData.barcode, { format: "CODE128", height: 45, displayValue: true }); } catch (e) { } } }} />
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="barcode-download-mini"
                     onClick={() => printBarcodeLabel({ ...formData, itemNo: formData.itemNo, sellPrice: formData.sellPrice })}
                     style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                   >
                     <FiPrinter /> Print Sticker Label
                   </button>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="barcode-download-mini"
                     onClick={() => downloadBarcode(formData.barcode, formData.name || 'item')}
                     style={{ background: '#3b82f6', color: '#ffffff', border: 'none', padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
@@ -1166,10 +1376,10 @@ export default function Inventory() {
 
           <div className="form-group">
             <label className="input-label">{t('inventory.form.description')}</label>
-            <textarea 
+            <textarea
               className="ui-input ui-textarea"
               value={formData.description}
-              onChange={e => setFormData({...formData, description: e.target.value})}
+              onChange={e => setFormData({ ...formData, description: e.target.value })}
               placeholder="Enter product description here..."
               rows="3"
             />
@@ -1185,21 +1395,36 @@ export default function Inventory() {
       <Modal
         isOpen={isStockModalOpen}
         onClose={() => setIsStockModalOpen(false)}
-        title={`Update Stock: ${stockItem?.name}`}
+        title={`Update Stock: #${stockItem?.itemNo || '-'} ${stockItem?.name || ''}`}
       >
         <form onSubmit={handleStockSubmit} className="inventory-form">
           {stockModalError && <div className="modal-error">{stockModalError}</div>}
-          
-          <div style={{ marginBottom: '1rem' }}>
-             <p className="text-secondary pb-1" style={{ fontSize: 'var(--fs-sm)' }}>Current Stock Level:</p>
-             <h2 className="font-bold text-xl" style={{ color: 'var(--primary-400)' }}>
-               {stockItem?.stock || 0} {stockItem?.itemType === 'weighed' ? 'kg' : 'units'}
-             </h2>
+
+          <div style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div>
+              <p className="text-secondary pb-1" style={{ fontSize: 'var(--fs-sm)' }}>Current Stock Level:</p>
+              <h2 className="font-bold text-xl" style={{ color: 'var(--primary-400)' }}>
+                {stockItem?.stock || 0} {stockItem?.itemType === 'weighed' ? 'kg' : 'units'}
+              </h2>
+            </div>
+            {stockItem && reorderReport.byItemId[stockItem.id] && reorderReport.byItemId[stockItem.id].urgency !== 'healthy' && (
+              <button
+                type="button"
+                className="inv-ai-quick-add-btn"
+                onClick={() => {
+                  const base = Math.max(0, Number(stockItem.stock) || 0);
+                  const addQty = Number(reorderReport.byItemId[stockItem.id].suggestedOrderQty) || 0;
+                  setNewStockVal(String(base + addQty));
+                }}
+              >
+                🤖 AI යෝජිත +{reorderReport.byItemId[stockItem.id].suggestedOrderQty} එකතු කරන්න
+              </button>
+            )}
           </div>
 
           <Input
             label={stockItem?.itemType === 'weighed' ? "New Stock Level (kg)" : "New Stock Level (Units)"}
-            icon={<FiPackage/>}
+            icon={<FiPackage />}
             type="number"
             step={stockItem?.itemType === 'weighed' ? '0.01' : '1'}
             value={newStockVal}
